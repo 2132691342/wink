@@ -14,10 +14,7 @@ mod relation;
 mod skill;
 mod story;
 mod task;
-mod web;
-
-#[cfg(test)]
-mod tests;
+pub mod web;
 
 use serde_json::{Value, json};
 use wink_core::Id;

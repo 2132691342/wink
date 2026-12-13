@@ -118,30 +118,3 @@ fn platform_data_dir() -> Option<PathBuf> {
             .map(|home| PathBuf::from(home).join(".local/share"))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn layout_is_rooted_at_the_given_directory() {
-        let paths = Paths::new("/data/wink");
-        assert_eq!(paths.global_db(), PathBuf::from("/data/wink/wink.sqlite"));
-        assert_eq!(paths.work_db(7), PathBuf::from("/data/wink/works/7.sqlite"));
-        assert_eq!(paths.media_dir(), PathBuf::from("/data/wink/media"));
-        assert_eq!(paths.backups_dir(), PathBuf::from("/data/wink/backups"));
-        assert_eq!(paths.logs_dir(), PathBuf::from("/data/wink/logs"));
-    }
-
-    #[test]
-    fn ensure_creates_every_directory() {
-        let root = std::env::temp_dir().join(format!("wink-paths-{}", wink_core::now_ms()));
-        let paths = Paths::new(&root);
-        paths.ensure().unwrap();
-        assert!(paths.works_dir().is_dir());
-        assert!(paths.media_dir().is_dir());
-        assert!(paths.backups_dir().is_dir());
-        assert!(paths.logs_dir().is_dir());
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-}

@@ -2,12 +2,12 @@
 //!
 //! 每个供应商一个协议适配器（[`openai`]、[`anthropic`]、[`gemini`]、[`responses`]），把 [`wink_core::chat`] 里的请求、流式事件与工具调用翻译成各家协议；[`Client`] 是统一的入口，按供应商的协议发出请求，读取 SSE 流，边读边把增量交给回调。这里不做任何中转、不存密钥之外的任何东西：密钥由用户填写，随请求发往用户自己配置的地址。
 
-mod anthropic;
+pub mod anthropic;
 mod client;
-mod gemini;
-mod openai;
-mod responses;
-mod sse;
+pub mod gemini;
+pub mod openai;
+pub mod responses;
+pub mod sse;
 
 pub use client::{Client, Collector, Endpoint};
 
@@ -147,58 +147,4 @@ pub fn strip_endpoint(base_url: &str) -> &str {
         }
     }
     base
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn endpoints_are_stripped_from_the_base_url() {
-        assert_eq!(strip_endpoint("https://x.cn/v1/chat/completions"), "https://x.cn/v1");
-        assert_eq!(strip_endpoint("https://x.cn/v1/responses/"), "https://x.cn/v1");
-        assert_eq!(strip_endpoint("https://x.cn/v1/messages"), "https://x.cn/v1");
-        assert_eq!(strip_endpoint("https://x.cn/v1/models"), "https://x.cn/v1");
-        assert_eq!(strip_endpoint("https://x.cn/v1"), "https://x.cn/v1");
-        assert_eq!(strip_endpoint("https://x.cn/v1/chat"), "https://x.cn/v1/chat");
-    }
-
-    #[test]
-    fn urls_join_without_double_slashes() {
-        assert_eq!(
-            join_url("https://api.openai.com/v1/", "/chat/completions"),
-            "https://api.openai.com/v1/chat/completions"
-        );
-        assert_eq!(
-            join_url("https://api.openai.com/v1", "chat/completions"),
-            "https://api.openai.com/v1/chat/completions"
-        );
-        assert_eq!(join_url(" https://x.cn/v1 ", "/models"), "https://x.cn/v1/models");
-    }
-
-    #[test]
-    fn a_base_url_with_an_endpoint_is_detected() {
-        assert!(has_endpoint("https://api.deepseek.com/v1/chat/completions"));
-        assert!(has_endpoint("https://api.anthropic.com/v1/messages/"));
-        assert!(has_endpoint("https://x.cn/v1/responses"));
-        assert!(!has_endpoint("https://api.openai.com/v1"));
-        assert!(!has_endpoint("https://generativelanguage.googleapis.com/v1beta"));
-    }
-
-    #[test]
-    fn errors_read_as_sentences() {
-        assert_eq!(Error::Cancelled.to_string(), "已取消");
-        assert_eq!(
-            Error::Status {
-                status: 401,
-                body: " invalid key \n".to_owned()
-            }
-            .to_string(),
-            "供应商返回 401：invalid key"
-        );
-        assert_eq!(
-            Error::Stream("overloaded".to_owned()).to_string(),
-            "流中错误：overloaded"
-        );
-    }
 }

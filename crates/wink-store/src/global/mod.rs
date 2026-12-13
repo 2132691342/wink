@@ -1,12 +1,10 @@
 //! 全局库：作品、集合、供应商、模型、槽位、智能体、工具权限、用量、设置。[`Store`] 持有一个连接
-//! 和存储目录；作品内容在各自的 [`WorkDb`](crate::WorkDb) 里，用 [`Store::open_work`] 打开。
+//! 和存储目录；作品内容在各自的 [`WorkDb`] 里，用 [`Store::open_work`] 打开。
 
 mod agent;
 mod permission;
 mod provider;
 mod setting;
-#[cfg(test)]
-mod tests;
 mod usage;
 mod work;
 

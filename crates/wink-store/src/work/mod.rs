@@ -16,8 +16,6 @@ mod session;
 mod skill;
 mod story;
 mod task;
-#[cfg(test)]
-mod tests;
 
 use std::path::{Path, PathBuf};
 

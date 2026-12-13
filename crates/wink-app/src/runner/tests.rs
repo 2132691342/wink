@@ -1,9 +1,12 @@
+//! 后台任务的调度：会话历史怎么还原、任务怎么标记、审批怎么等回复。
+
 use super::*;
 use crate::runner::history;
 use wink_agent::actions::{ActionInput, ActionKind, Strength};
 use wink_core::Id;
 use wink_core::ai::{Message, MessageKind};
 
+/// 一条会话消息。
 fn message(
     id: Id,
     role: &str,
@@ -28,6 +31,7 @@ fn message(
     }
 }
 
+/// 会话历史：只留用户与助手的正文，空消息丢掉。
 #[test]
 fn history_keeps_user_and_assistant_messages() {
     let past = history(&[
@@ -40,9 +44,12 @@ fn history_keeps_user_and_assistant_messages() {
     assert_eq!(past[1].message_content, "好的");
 }
 
+/// 工具调用与它的结果要成对发出去。
+///
+/// 会话里存的是内部格式的工具调用（`tool_call_id` / `tool_name` / `tool_arguments`），
+/// 不是供应商线上的 `id` / `name` / `arguments`。
 #[test]
 fn tool_calls_and_their_results_travel_together() {
-    // 会话里存的是内部格式的工具调用（`tool_call_id` / `tool_name` / `tool_arguments`），不是供应商线上的 `id` / `name` / `arguments`。
     let past = history(&[
         message(1, "user", MessageKind::Text, "写一段", "[]", None),
         message(
@@ -61,9 +68,12 @@ fn tool_calls_and_their_results_travel_together() {
     assert_eq!(past[2].tool_call_id.as_deref(), Some("c1"));
 }
 
+/// 工具调用没有结果时要连它一起丢掉。
+///
+/// 用户在工具循环中途取消时，会话里可能留下一条没有结果的工具调用：
+/// 不能原样再发给供应商。
 #[test]
 fn an_unanswered_tool_call_is_dropped_with_its_result() {
-    // 用户在工具循环中途取消时，会话里可能留下一条没有结果的工具调用：不能原样再发给供应商。
     let past = history(&[
         message(1, "user", MessageKind::Text, "写一段", "[]", None),
         message(
@@ -79,6 +89,7 @@ fn an_unanswered_tool_call_is_dropped_with_its_result() {
     assert_eq!(past[0].message_content, "写一段");
 }
 
+/// 任务的标识跟它要动的东西走：会话、章节、全局。
 #[test]
 fn job_tags_follow_their_target() {
     let chat = Job::Chat {
@@ -101,6 +112,7 @@ fn job_tags_follow_their_target() {
     assert_eq!(Job::Dream { model: 1 }.tag(), JobTag::Global);
 }
 
+/// 取消标志按任务记：发起时登记，取消或结束后清掉。
 #[test]
 fn cancel_flags_are_tracked_per_job() {
     let tag = JobTag::Session(9001);
@@ -114,6 +126,7 @@ fn cancel_flags_are_tracked_per_job() {
     finish_job(tag);
 }
 
+/// 审批：后台线程等界面的答复；界面关了按拒绝处理。
 #[test]
 fn a_responder_waits_for_the_decision_and_denies_when_the_channel_closes() {
     let (sender, jobs) = std::sync::mpsc::channel();

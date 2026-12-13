@@ -1,16 +1,16 @@
 //! wink 的本地存储：全局库 `wink.sqlite` 与每部作品一个的 `works/<id>.sqlite`（都在应用数据目录下）。
 //! 全局库存作品、集合、供应商、模型、槽位、智能体、工具权限、用量与设置；作品库存章节树、大纲、
 //! 人物、实体、关系、伏笔、文档、会话、消息、规则、技能、记忆、版本、故事状态、待办与灵感。
-
+//!
 //! 每部作品一个库：单库损坏不影响其他作品，导出与备份也以作品为单位。连接用 [`rusqlite`]，
 //! 所有写操作走参数化语句；列表类的列（标签、别名）以 JSON 文本存取。
-
+//!
 //! 入口是 [`Store`]（全局库），[`WorkDb`] 打开某部作品的库。
 
 pub mod global;
 pub mod migrate;
 pub mod paths;
-mod schema;
+pub mod schema;
 pub mod work;
 
 pub use global::Store;
@@ -178,22 +178,5 @@ impl Audit {
             deleted_at: row.get::<_, Option<i64>>("deleted_at")?,
             remark: row.get::<_, String>("remark")?,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn json_columns_treat_empty_as_empty() {
-        assert_eq!(json_list("tags", None).unwrap(), Vec::<String>::new());
-        assert_eq!(json_list("tags", Some(String::new())).unwrap(), Vec::<String>::new());
-        assert_eq!(json_list("tags", Some("[\"a\",\"b\"]".to_owned())).unwrap(), ["a", "b"]);
-        assert!(json_list("tags", Some("{}".to_owned())).is_err());
-        assert_eq!(json_value("props", None).unwrap(), serde_json::Value::Null);
-        assert!(json_value("props", Some("nope".to_owned())).is_err());
-        assert_eq!(json_text(&["a".to_owned()]), "[\"a\"]");
-        assert_eq!(json_text(&[]), "[]");
     }
 }

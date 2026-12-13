@@ -1,4 +1,5 @@
 use crate::runner::{Job, JobResult, JobTag};
+use crate::workspace::history;
 use crate::workspace::{Nav, Workspace};
 use wink_agent::actions::ActionKind;
 use wink_core::ai::{MessageKind, SessionMode};
@@ -218,4 +219,13 @@ fn navigation_labels_and_icons_are_defined() {
         let _ = nav.icon();
     }
     assert_eq!(Nav::ALL.len(), 8);
+}
+
+/// 时间戳按本地日期显示：纪元之前也不乱。
+#[test]
+fn times_are_formatted_as_local_dates() {
+    assert_eq!(history::format_time(0), "1970-01-01 00:00");
+    // 2026-01-02 03:04（UTC）。
+    assert_eq!(history::format_time(1_767_323_040_000), "2026-01-02 03:04");
+    assert_eq!(history::format_time(-1000), "1969-12-31 23:59");
 }

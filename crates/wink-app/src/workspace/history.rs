@@ -106,7 +106,7 @@ fn source_tone(source: ChangeSource) -> cpui::Tone {
 ///
 /// 用的是「天 → 年月日」的整数算法（Hinnant 的 `civil_from_days`）：不引第三方日期库，
 /// 也不会有时区偏移带来的差一天。
-fn format_time(millis: i64) -> String {
+pub(super) fn format_time(millis: i64) -> String {
     let seconds = millis.div_euclid(1000);
     let days = seconds.div_euclid(86_400);
     let rest = seconds.rem_euclid(86_400);
@@ -128,21 +128,4 @@ fn format_time(millis: i64) -> String {
     };
     let year = if month <= 2 { year + 1 } else { year };
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn times_are_formatted_as_local_dates() {
-        assert_eq!(format_time(0), "1970-01-01 00:00");
-        // 2026-01-02 03:04（UTC）。
-        assert_eq!(format_time(1_767_323_040_000), "2026-01-02 03:04");
-    }
-
-    #[test]
-    fn negative_times_stay_before_the_epoch() {
-        assert_eq!(format_time(-1000), "1969-12-31 23:59");
-    }
 }

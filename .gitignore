@@ -1,8 +1,7 @@
 /target/
 /release/
-samples/
+/samples/
 .DS_Store
-docs/
 .idea/
 .vscode/
 .zcode/

@@ -1,6 +1,11 @@
-//! 全局库的测试。
+//! 全局库：作品与集合、供应商与模型、智能体、工具权限、用量、设置。
+//!
+//! 全局库存的是「跨作品」的东西：书架本身、模型供应商、人格、权限规则。
+//! 这里测的是这些数据怎么落库、怎么互相影响。
 
-use std::path::PathBuf;
+mod support;
+
+use support::TempStore;
 
 use wink_core::ai::{
     Agent, AgentRole, Feature, ModelCaps, Permission, PermissionScope, Protocol, Scope, Slot, ToolPermission,
@@ -9,55 +14,24 @@ use wink_core::ai::{
 use wink_core::chat::Usage;
 use wink_core::model::{WorkOrigin, WorkStatus};
 
-use super::{Store, UsageSummary};
-use crate::paths::Paths;
-
-/// 每个测试一个独立的存储目录；用完先关闭数据库再删除目录（Windows 上打开的文件删不掉）。
-struct TempStore {
-    store: Option<Store>,
-    root: PathBuf,
-}
-
-impl TempStore {
-    fn new(test_label: &str) -> TempStore {
-        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let serial = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("wink-store-{test_label}-{}-{serial}", std::process::id()));
-        let store = Store::open(Paths::new(&root)).unwrap();
-        TempStore {
-            store: Some(store),
-            root,
-        }
-    }
-}
-
-impl std::ops::Deref for TempStore {
-    type Target = Store;
-
-    fn deref(&self) -> &Store {
-        self.store.as_ref().expect("全局库已关闭")
-    }
-}
-
-impl Drop for TempStore {
-    fn drop(&mut self) {
-        self.store = None;
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn store() -> TempStore {
-    TempStore::new("global")
-}
-
+/// 作品的一生：建库 → 改名改状态 → 软删 → 删库文件。
+///
+/// 作品是「全局库一行 + 作品库一个文件」两样东西，删除时两样都要处理。
 #[test]
-fn a_work_is_created_read_updated_and_deleted() {
-    let store = store();
+fn a_work_is_created_updated_and_deleted_with_its_database() {
+    let store = TempStore::new("work");
     let work = store.create_work("  剑与回响  ", " 作者 ").unwrap();
     assert_eq!(work.work_title, "剑与回响");
     assert_eq!(work.author_name, "作者");
     assert_eq!(work.work_status, WorkStatus::Drafting);
     assert_eq!(work.work_origin, WorkOrigin::Original);
+
+    // 作品库在创建作品时就建好并迁移过。
+    let path = store.paths().work_db(work.id);
+    assert!(path.is_file());
+    let db = store.open_work(work.id).unwrap();
+    assert_eq!(db.work_id(), work.id);
+    drop(db);
 
     let mut edited = work.clone();
     edited.work_title = "剑与回响 II".to_owned();
@@ -70,33 +44,17 @@ fn a_work_is_created_read_updated_and_deleted() {
     assert_eq!(back.work_tags, ["玄幻", "群像"]);
     assert!(back.updated_at >= work.updated_at);
 
+    // 删除：全局库里的行软删，作品库文件真删。
     store.delete_work(work.id).unwrap();
     assert_eq!(store.work(work.id).unwrap(), None);
-}
-
-#[test]
-fn opening_an_unknown_work_fails() {
-    let store = store();
-    assert!(store.open_work(42).is_err());
-}
-
-#[test]
-fn a_work_database_is_created_with_the_work() {
-    let store = store();
-    let work = store.create_work("测试", "").unwrap();
-    let path = store.paths().work_db(work.id);
-    assert!(path.is_file());
-    let db = store.open_work(work.id).unwrap();
-    assert_eq!(db.work_id(), work.id);
-    drop(db);
-    store.delete_work(work.id).unwrap();
     assert!(!path.exists());
     assert!(store.open_work(work.id).is_err());
 }
 
+/// 书架的筛选：按状态、按集合。
 #[test]
 fn works_are_filtered_by_status_and_collection() {
-    let store = store();
+    let store = TempStore::new("filter");
     let a = store.create_work("A", "").unwrap();
     let b = store.create_work("B", "").unwrap();
     let mut done = b.clone();
@@ -129,9 +87,12 @@ fn works_are_filtered_by_status_and_collection() {
     assert!(store.collections().unwrap().is_empty());
 }
 
+/// 供应商 → 模型 → 用途槽位：一条链走通。
+///
+/// 槽位的回退链是这里的关键：没绑的槽位跟随主对话，停用的槽位也算没绑。
 #[test]
 fn providers_models_and_slots_round_trip() {
-    let store = store();
+    let store = TempStore::new("provider");
     let provider = store
         .create_provider("DeepSeek", Protocol::OpenAi, "https://api.deepseek.com/v1", "sk-1")
         .unwrap();
@@ -145,6 +106,7 @@ fn providers_models_and_slots_round_trip() {
     let chat = store
         .upsert_model(provider.id, "deepseek-chat", "DeepSeek Chat", caps)
         .unwrap();
+    // 同名模型只更新显示名与能力，标识不变。
     let again = store
         .upsert_model(provider.id, "deepseek-chat", "聊天", ModelCaps::default())
         .unwrap();
@@ -166,6 +128,7 @@ fn providers_models_and_slots_round_trip() {
     assert_eq!(store.resolve_slot(Slot::Review).unwrap().unwrap().id, chat.id);
     assert_eq!(store.slots().unwrap().len(), Slot::ALL.len());
 
+    // 删模型要解绑槽位，删供应商要连模型一起软删。
     store.delete_model(reasoner.id).unwrap();
     assert_eq!(store.resolve_slot(Slot::Review).unwrap().unwrap().id, chat.id);
     store
@@ -180,9 +143,10 @@ fn providers_models_and_slots_round_trip() {
     assert_eq!(store.resolve_slot(Slot::Chat).unwrap(), None);
 }
 
+/// 智能体的两层覆盖：作品级的同名条目盖住全局条目。
 #[test]
 fn agents_overlay_work_scope_on_global_scope() {
-    let store = store();
+    let store = TempStore::new("agent");
     let mut global = Agent {
         id: 0,
         agent_scope: Scope::Global,
@@ -236,6 +200,7 @@ fn agents_overlay_work_scope_on_global_scope() {
     assert_eq!(global_only.len(), 2);
     assert!(global_only.iter().any(|agent| agent.id == global.id));
 
+    // 内置人格不可删，只能禁用。
     assert!(store.delete_agent(global.id).is_err());
     store
         .update_agent(&Agent {
@@ -258,9 +223,13 @@ fn agents_overlay_work_scope_on_global_scope() {
     store.delete_agent(custom.id).unwrap();
 }
 
+/// 权限规则按「工具 + 动作 + 范围」定位，同键则替换。
+///
+/// 这里最要紧的是替换语义：复合主键里有可空列，NULL 不参与唯一性判定，
+/// 所以删除时要用 `IS` 匹配。
 #[test]
 fn tool_permissions_are_replaced_per_tool_action_and_scope() {
-    let store = store();
+    let store = TempStore::new("permission");
     let global = ToolPermission {
         tool_name: "chapters".to_owned(),
         tool_action: "*".to_owned(),
@@ -303,9 +272,10 @@ fn tool_permissions_are_replaced_per_tool_action_and_scope() {
     assert_eq!(store.tool_permissions().unwrap().len(), 1);
 }
 
+/// 用量按功能汇总，时间早于起点的记录不算。
 #[test]
 fn usage_is_summarized_by_feature() {
-    let store = store();
+    let store = TempStore::new("usage");
     let record = |usage_feature: Feature, created_at: i64| UsageRecord {
         id: 0,
         work_id: None,
@@ -336,12 +306,12 @@ fn usage_is_summarized_by_feature() {
         .find(|(usage_feature, _, _)| *usage_feature == Feature::Chat)
         .unwrap();
     assert_eq!(chat.1, 2);
-    assert_eq!(UsageSummary::default().requests, 0);
 }
 
+/// 设置与应用状态是两套同构的键值表。
 #[test]
 fn settings_and_state_are_keyed_strings() {
-    let store = store();
+    let store = TempStore::new("setting");
     assert_eq!(store.setting("theme").unwrap(), None);
     store.set_setting("theme", "ink").unwrap();
     store.set_setting("theme", "paper").unwrap();

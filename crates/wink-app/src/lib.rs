@@ -512,21 +512,3 @@ pub fn run() -> std::process::ExitCode {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn themes_use_the_indigo_palette() {
-        let (light, dark) = Wink::themes();
-        assert_eq!(light.accent, Color::hex(0x6366f1));
-        assert_eq!(light.accent_hover, Color::hex(0x818cf8));
-        assert_eq!(light.background, Color::hex(0xf8fafc));
-        assert_eq!(light.foreground, Color::hex(0x1e293b));
-        assert_eq!(dark.accent, Color::hex(0x818cf8));
-        assert_eq!(dark.background, Color::hex(0x0f172a));
-        assert_eq!(dark.foreground, Color::hex(0xf1f5f9));
-        assert!(light.muted != dark.muted, "两种主题的次要底色不同");
-    }
-}

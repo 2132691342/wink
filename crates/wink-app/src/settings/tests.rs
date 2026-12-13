@@ -1,6 +1,9 @@
+//! 设置页：密钥的显示、模型能力的推断、分区与初始状态。
+
 use crate::settings::providers::{guess_caps, mask};
 use crate::settings::{Section, Settings};
 
+/// 密钥只露出头尾。
 #[test]
 fn keys_are_masked_to_head_and_tail() {
     assert_eq!(mask("sk-1234567890abcdef"), "sk-1••••cdef");

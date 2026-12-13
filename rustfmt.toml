@@ -1,5 +1,3 @@
 edition = "2024"
 # 行宽比 rustfmt 默认的 100 宽：代码里的注释与提示词本来就写得比较长。
 max_width = 120
-# 文档中可以不加反引号的专有名词；".." 保留 clippy 默认的那一组。
-doc-valid-idents = ["CPUI", "SQLite", "OpenAI", "Anthropic", "Gemini", "SKILL", "BYOK", ".."]

@@ -53,6 +53,7 @@ pub fn excerpt(content: &str, max: usize) -> String {
 mod tests {
     use super::*;
 
+    /// 一万字以上用「万」表示。
     #[test]
     fn word_counts_use_wan_above_ten_thousand() {
         assert_eq!(format_words(0), "0");
@@ -61,6 +62,7 @@ mod tests {
         assert_eq!(format_words(123_456), "12.3 万");
     }
 
+    /// 选区按字符给、按字节取：越界截断，起止颠倒视为空选区。
     #[test]
     fn character_ranges_map_to_byte_ranges() {
         let content = "你好，世界";
@@ -74,6 +76,7 @@ mod tests {
         assert_eq!(char_range_to_bytes(content, 4, 2), 12..12);
     }
 
+    /// 按字节范围取选区；空选区与越界返回 `None`。
     #[test]
     fn a_selection_is_taken_by_byte_range() {
         let content = "你好，世界";
@@ -82,12 +85,14 @@ mod tests {
         assert_eq!(selection(content, 0..999), None);
     }
 
+    /// 摘要去掉首尾空白，超长时截断并加省略号。
     #[test]
     fn excerpts_are_trimmed_and_cut() {
         assert_eq!(excerpt("  短文  ", 10), "短文");
         assert_eq!(excerpt("一二三四五六", 3), "一二三…");
     }
 
+    /// 选区的字数统计与正文一致。
     #[test]
     fn stats_count_the_selection() {
         let stats = stats("你好，世界！");

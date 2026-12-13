@@ -269,7 +269,7 @@ pub struct ChatResult {
 
 /// 一个可对话的模型。实现方负责网络、鉴权和协议细节。
 pub trait ChatModel: Send + Sync {
-    /// 发起一次请求。流式增量通过 `sink` 送出；`cancel` 置位后尽快返回 [`Error::Cancelled`]。
+    /// 发起一次请求。流式增量通过 `sink` 送出；`cancel` 置位后尽快返回 `Error::Cancelled`。
     /// # Errors
     /// 网络失败、供应商返回错误、响应无法解析，或请求被取消。
     fn stream(
@@ -283,64 +283,4 @@ pub trait ChatModel: Send + Sync {
     /// # Errors
     /// 网络失败、鉴权失败或响应无法解析。
     fn list_models(&self) -> Result<Vec<String>>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn usage_adds_every_field() {
-        let mut total = Usage {
-            input_tokens: 10,
-            output_tokens: 5,
-            ..Usage::default()
-        };
-        total.add(&Usage {
-            input_tokens: 1,
-            cache_read_tokens: 100,
-            reasoning_tokens: 7,
-            ..Usage::default()
-        });
-        assert_eq!(
-            total,
-            Usage {
-                input_tokens: 11,
-                output_tokens: 5,
-                cache_read_tokens: 100,
-                reasoning_tokens: 7,
-                ..Usage::default()
-            }
-        );
-        assert_eq!(total.total(), 116);
-    }
-
-    #[test]
-    fn tool_spec_builds_a_strict_object_schema() {
-        let spec = ToolSpec::object(
-            "chapter_get",
-            "读取章节",
-            &["id"],
-            serde_json::json!({ "id": { "type": "integer" } }),
-        );
-        assert_eq!(spec.tool_parameters["type"], "object");
-        assert_eq!(spec.tool_parameters["required"][0], "id");
-        assert_eq!(spec.tool_parameters["additionalProperties"], false);
-    }
-
-    #[test]
-    fn messages_serialize_without_empty_optional_fields() {
-        let json = serde_json::to_string(&ChatMessage::user("你好")).unwrap();
-        assert_eq!(json, r#"{"role":"user","content":"你好"}"#);
-        let back: ChatMessage = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, ChatMessage::user("你好"));
-    }
-
-    #[test]
-    fn reasoning_effort_labels_round_trip() {
-        for effort in [ReasoningEffort::Low, ReasoningEffort::Medium, ReasoningEffort::High] {
-            assert_eq!(ReasoningEffort::from_label(effort.label()), Some(effort));
-        }
-        assert_eq!(ReasoningEffort::from_label("extreme"), None);
-    }
 }

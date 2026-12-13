@@ -488,6 +488,7 @@ mod tests {
         }
     }
 
+    /// 缩放：悬停放大、按下缩小、加载时略小；过渡的中间值落在两端之间。
     #[test]
     fn hover_scales_up_and_press_scales_down() {
         assert_eq!(scale_of(0.0, 0.0, false), 1.0);
@@ -499,20 +500,21 @@ mod tests {
         assert!(half > 1.0 && half < scale_of(1.0, 0.0, false), "过渡中间值落在两端之间");
     }
 
+    /// 放大的按钮不能超出画布：窄按钮放满，宽按钮只放到画布允许的程度。
     #[test]
     fn a_scaled_body_never_leaves_its_canvas() {
         for width in [28.0, 96.0, 400.0] {
             let scale_x = fit_scale_x(width, HOVER_SCALE);
             assert!(width * scale_x <= width + 2.0 * BLEED, "宽 {width} 放大后超出画布");
         }
-        // 窄按钮放大到完整的倍数；宽按钮只放大到画布允许的程度；按下缩小不受限制。
         assert_eq!(fit_scale_x(96.0, HOVER_SCALE), HOVER_SCALE);
         assert!(fit_scale_x(400.0, HOVER_SCALE) < HOVER_SCALE);
         assert_eq!(fit_scale_x(400.0, PRESS_SCALE), PRESS_SCALE);
     }
 
+    /// 每种外观有自己的配色：悬停、按下、禁用都看得出来。
     #[test]
-    fn every_state_has_its_own_colors() {
+    fn every_look_has_its_own_colors() {
         let theme = Theme::light();
         let spec = ButtonSpec::new("保存");
         let rest = colors_of(&spec, &theme, 0.0, 0.0, false);
@@ -523,11 +525,8 @@ mod tests {
         assert_ne!(over.0, down.0, "按下换色");
         assert!(off.0.a < rest.0.a, "禁用变淡");
         assert!(off.2.a < rest.2.a, "禁用时文字变淡");
-    }
 
-    #[test]
-    fn outline_and_ghost_keep_a_border_or_stay_clear() {
-        let theme = Theme::light();
+        // 描边按钮有边框，幽灵按钮没有；幽灵按钮悬停时才出现底色。
         let outline = ButtonSpec::new("取消").look(ButtonLook::Outline);
         let ghost = ButtonSpec::new("取消").look(ButtonLook::Ghost);
         assert!(colors_of(&outline, &theme, 0.0, 0.0, false).1.is_some());
@@ -540,15 +539,7 @@ mod tests {
         assert!(colors_of(&ghost, &theme, 1.0, 0.0, false).0.a > 0.0, "悬停时出现底色");
     }
 
-    #[test]
-    fn loading_is_duller_than_rest() {
-        let theme = Theme::light();
-        let spec = ButtonSpec::new("拉取模型");
-        let rest = colors_of(&spec, &theme, 0.0, 0.0, false);
-        let loading = colors_of(&ButtonSpec { loading: true, ..spec }, &theme, 0.0, 0.0, false);
-        assert_ne!(rest.0, loading.0);
-    }
-
+    /// 按钮正文居中放在画布里，四周留出放大用的余量。
     #[test]
     fn the_body_sits_centered_inside_the_bleed() {
         assert_eq!(

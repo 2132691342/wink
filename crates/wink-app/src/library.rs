@@ -628,6 +628,7 @@ fn _assert(_: Align, _: Sizing) {}
 mod tests {
     use super::*;
 
+    /// 标题行的认法：行首是「第」加数字，行尾是卷、章、回这类词。
     #[test]
     fn headings_are_recognised_by_prefix_and_suffix() {
         assert!(is_heading("第一章 下山", &["章"]));
@@ -638,6 +639,7 @@ mod tests {
         assert!(!is_heading("第 3 年", &["章"]));
     }
 
+    /// 书架的筛选：按集合、状态与关键词筛。
     #[test]
     fn a_library_starts_empty_and_filters_by_status_and_query() {
         let mut library = Library::empty();
@@ -744,21 +746,16 @@ mod tests {
         );
 
         assert!(import_txt(&store, &root.join("不存在.txt")).is_err());
-        drop(db);
-        drop(store);
-        let _ = std::fs::remove_dir_all(&root);
-    }
 
-    #[test]
-    fn a_long_line_mentioning_a_chapter_is_not_a_heading() {
-        let root = std::env::temp_dir().join(format!("wink-import-long-{}", std::process::id()));
-        let store = wink_store::Store::open(wink_store::Paths::new(&root)).unwrap();
-        let file = root.join("长句.txt");
+        // 很长的行里提到「章」不算标题。
+        let long_file = root.join("长句.txt");
         let long = format!("他说他读过{}", "很长的一章".repeat(20));
-        std::fs::write(&file, format!("{long}\n")).unwrap();
-        let summary = import_txt(&store, &file).unwrap();
+        std::fs::write(&long_file, format!("{long}\n")).unwrap();
+        let summary = import_txt(&store, &long_file).unwrap();
         assert_eq!(summary.volumes, 0);
         assert_eq!(summary.chapters, 1);
+
+        drop(db);
         drop(store);
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -1,6 +1,6 @@
 //! 内置内容：人格、提示片段与技能包。写作方法沉淀成技能包（`SKILL.md` + `references/`），
 //! 角色分工沉淀成人格提示；首次打开作品时安装到作品库，用户可以禁用、覆盖或导入自己的。
-//! 技能正文里的工艺规则来自公开的网文写作经验与本项目的整理，不含第三方受版权保护的文本。
+//! 技能正文是本项目自己整理的写作规则，不含第三方受版权保护的文本。
 
 mod skills;
 
@@ -235,64 +235,4 @@ pub fn truncate(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max).collect();
     out.push('…');
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use wink_store::{Paths, Store};
-
-    #[test]
-    fn personas_have_unique_slugs_and_non_empty_prompts() {
-        let personas = personas();
-        let mut slugs: Vec<&str> = personas.iter().map(|persona| persona.persona_slug).collect();
-        slugs.sort_unstable();
-        let unique = slugs.len();
-        slugs.dedup();
-        assert_eq!(slugs.len(), unique);
-        for persona in personas {
-            assert!(!persona.persona_name.is_empty());
-            assert!(!persona.persona_description.is_empty());
-            assert!(
-                persona.persona_prompt.starts_with("# "),
-                "{}：{}",
-                persona.persona_slug,
-                persona.persona_prompt
-            );
-        }
-        assert!(personas.iter().any(|persona| persona.persona_slug == "orchestrator"));
-    }
-
-    #[test]
-    fn fragments_are_in_the_documented_order() {
-        assert_eq!(fragments(), [CORE_RULES, PROSE_BASELINE, WRITING_CRAFT]);
-        for fragment in fragments() {
-            assert!(fragment.starts_with("# "));
-        }
-        assert!(PROSE_BASELINE.contains("破折号"));
-        assert!(PROSE_BASELINE.contains("全角标点"));
-        assert!(CORE_RULES.contains("不静默跳过"));
-        assert!(WRITING_CRAFT.contains("40 到 120 字"));
-        assert!(ARBITRATION.contains("正文 → 写后事实提取"));
-    }
-
-    #[test]
-    fn install_agents_runs_once() {
-        let store = Store::in_memory(Paths::new(std::env::temp_dir().join("wink-builtin-agents"))).unwrap();
-        assert_eq!(install_agents(&store).unwrap(), personas().len());
-        assert_eq!(install_agents(&store).unwrap(), 0);
-        let agents = store.agents(None).unwrap();
-        assert!(agents.iter().all(|agent| agent.is_builtin && agent.is_enabled));
-        assert!(
-            agents
-                .iter()
-                .any(|agent| agent.agent_slug == "orchestrator" && agent.agent_name == "主笔")
-        );
-    }
-
-    #[test]
-    fn truncate_shortens_long_text() {
-        assert_eq!(truncate("短", 4), "短");
-        assert_eq!(truncate("一二三四五", 3), "一二三…");
-    }
 }

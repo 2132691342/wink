@@ -80,18 +80,3 @@ pub fn estimate_tokens(text: &str) -> usize {
     let stats = wink_core::text::stats(text);
     (stats.cjk + stats.digit_runs + stats.latin_words * 13 / 10 + stats.punctuation * 3 / 10).max(1)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn token_estimates_track_length() {
-        assert_eq!(estimate_tokens(""), 1);
-        assert_eq!(estimate_tokens("你好世界"), 4);
-        assert_eq!(estimate_tokens("hello world"), 2);
-        let long = "字".repeat(1000);
-        assert_eq!(estimate_tokens(&long), 1000);
-        assert!(estimate_tokens(&"字".repeat(10_000)) > estimate_tokens(&"字".repeat(100)));
-    }
-}

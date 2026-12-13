@@ -1,0 +1,180 @@
+# 数据层：库结构、软删除与迁移
+
+`wink-store` 负责把 `wink-core` 的结构体落进 SQLite。全部写操作走参数化语句，
+没有字符串拼接的 SQL。
+
+## 两个入口
+
+```rust
+Store::open(paths)        // 全局库：作品、集合、供应商、模型、槽位、智能体、权限、用量、设置
+Store::open_work(id)      // 作品库：某一部作品的全部内容
+```
+
+`Store` 既是全局库的句柄，也是打开作品库的工厂。`Store::open_work` 先确认作品存在，
+再打开（或创建）`works/<id>.sqlite` 并迁移到最新结构。
+
+作品库这边用 `WorkDb`：它除了连接还带着 `work_id`，所以读行时能直接把 `work_id`
+注入到结构体里——表里并不存这一列。
+
+## 表清单
+
+**全局库**（11 张表）
+
+| 表 | 存什么 |
+| --- | --- |
+| `works` | 作品元数据：书名、作者、简介、状态、来源、分类、标签、封面路径、字数 |
+| `collections` / `collection_members` | 书架集合与成员 |
+| `providers` | 供应商：名字、协议、接口地址、API Key |
+| `models` | 模型：归属供应商、模型名、显示名、能力标记 |
+| `slots` | 用途槽位绑到哪个模型 |
+| `agents` | 智能体人格：作用域、作品、系统提示、角色、工具白名单 |
+| `tool_permissions` | 工具权限规则 |
+| `usage_records` | 用量记录 |
+| `settings` / `app_state` | 两张同构的键值表：用户配置与界面状态 |
+
+**作品库**（19 张表）
+
+| 表 | 存什么 |
+| --- | --- |
+| `outline` | 全书大纲（单行表，一部作品一份） |
+| `beats` | 时间线节拍 |
+| `chapters` | 章节树：`parent_id` 自引用，`chapter_kind` 区分卷 / 章 / 番外 |
+| `characters` | 人物档案：动机、弧光、别名、行为标签、知情边界、八个当前状态字段 |
+| `entities` | 通用实体：物品、势力、生物、技能、地点；种类专属字段放在 `entity_properties` |
+| `relations` | 实体之间的关系：两端、名称、依据、证据位置、是否有效 |
+| `foreshadowings` | 伏笔账本：铺垫位置、兑现位置、状态 |
+| `documents` | 设定与素材文档树 |
+| `revisions` | 章节版本快照 |
+| `story_states` | 故事进度快照（只追加） |
+| `sessions` / `messages` | AI 会话与消息 |
+| `agent_rules` | 作品级硬约束规则 |
+| `skills` / `skill_references` / `skill_revisions` | 技能包：正文、附件、变更历史 |
+| `memories` | 作品级记忆 |
+| `tasks` / `tips` | 创作待办与灵感 |
+
+人物**不在** `entities` 表里。`EntityKind::Character` 存在，但那是给关系用的端点标记：
+关系的两端可以是人物或任意实体，所以查名字时要分流到 `characters` 表。
+
+## 字段名与列名一一对应
+
+`wink-core` 的结构体字段名就是列名。存储层有统一的审计字段读取点：
+
+```
+created_at / created_by / updated_at / updated_by / deleted_at / remark
+```
+
+`Audit::read(row)` 一次性读出后四个，所以每张表的 `read_*` 函数不会漏字段。
+
+`updated_at` 由存储层强制写成当前时间，调用方传的值不算数——时间戳只有一个来源。
+
+## 软删除与硬删除
+
+大部分表用软删除：删的时候写 `deleted_at`，查询统一加 `WHERE deleted_at IS NULL`。
+
+**软删除**：作品、供应商、模型、智能体、章节（连带子章节）、人物（连带关系）、
+实体（连带关系，子实体的 `parent_id` 置空）、关系、伏笔、文档（连带子文档）、
+技能（附件与历史保留）、记忆、规则、待办。
+
+**硬删除**（各有理由）：
+
+| 对象 | 理由 |
+| --- | --- |
+| 集合 `collections` | 纯分组，留着只会在书架上留一个看不见的空壳 |
+| 节拍 `beats` | 时间线上的一个点，删了就是删了 |
+| 灵感 `tips` | 一句话的灵感，没有恢复价值 |
+| 会话 `sessions` | 聊天记录不回收；`messages` 由外键级联 |
+| 作品库文件 | 一部作品可能几百 MB，留着占地方；全局库里的行是软删的 |
+
+删除章节会连带软删它的直接子章节；更深层的由上层递归调用处理。
+
+## 迁移
+
+每个库有一张自己的 `schema_migrations(version, applied_at)`，记录已执行的序号。
+全局库与作品库各自从 1 开始编号，互不干扰。
+
+当前是两份脚本：
+
+| 序号 | 内容 |
+| --- | --- |
+| 1 | 建表 |
+| 2 | 给每张表补 `created_by` / `updated_by` / `deleted_at` / `remark` 四个审计列，并把 `created_at = 0` 的历史行回填 |
+
+**迁移是全有或全无的**：所有待执行的脚本放在同一个事务里，任何一条失败就整体回滚，
+库保持在上一个版本。
+
+事务用 `Immediate` 立刻拿写锁，并在锁内**重新读一次**已执行序号。这样两个进程同时
+打开同一个库时，后到的那个会看到前一个已经做完，不会重复建列。
+
+改结构的方式是追加一条新序号的脚本，已有的脚本不动。
+
+## JSON 列
+
+列表类的列（标签、别名）以 JSON 文本存取：
+
+| 列 | 类型 |
+| --- | --- |
+| `works.work_tags`、`agents.tool_allowlist` | `Vec<String>` |
+| `characters.character_aliases`、`character_groups`、`entities.entity_tags` | `Vec<String>` |
+| `characters.character_behavior_tags` | `Vec<BehaviorTag>`（对象数组） |
+| `entities.entity_properties` | 种类专属字段的对象 |
+| `sessions.session_config`、`story_states.state_payload` | JSON 对象 |
+| `messages.token_usage` | 用量对象，可空 |
+| `messages.message_tool_calls` | 工具调用数组的文本 |
+| `skill_revisions.revision_files` | `[(路径, 内容)]` |
+
+约定只有一条：**读的时候 NULL 与空串读成空值，写的时候一定写合法 JSON**。
+写失败降级成 `"[]"`、`"null"` 或 `"{}"`，不让一次序列化失败毁掉整行数据。
+
+## 枚举怎么存
+
+枚举以 serde 的 `snake_case` 文本存列（`drafting`、`open_ai`、`pending`），
+用 `enum_text`（序列化后去引号）写、`enum_from`（反序列化时包引号）读。
+
+注意有两套名字，别混：
+
+- `label()` / `from_label()` 是**界面上显示的中文名**，只给 UI 用。
+- `key()` / `from_key()` 才是**数据库里存的值**，给 `Slot`、`EntityKind`、
+  `MessageKind` 用。
+
+## 业务规则沉在存储层
+
+有些规则必须在存储层生效，不然从不同入口改会得出不同的结果：
+
+- 章节字数由存储层重算（`wink_core::text::stats(content).words()`），调用方传的值不算数。
+- 章节张力值夹在 0–10。
+- 节拍的估算章数不小于 0。
+- 记忆按内容去重：重复的记忆不新增，返回 `None`。
+- 记忆的来源会话不存在时留空，而不是拒绝这条记忆。
+- 版本裁剪至少留一条。
+- 导出时检查文档树有没有成环，避免死循环。
+
+## 错误
+
+存储层有自己的错误类型，不用 `wink_core::Error`：
+
+```rust
+Error::Sqlite(rusqlite::Error)   // SQLite 的错误
+Error::Data(String)              // 列内容无法解析（JSON、枚举名）
+Error::Io(std::io::Error)        // 文件系统错误
+```
+
+`Data` 单独一类，是为了区分「数据库坏了」和「某一行的内容不对」。
+
+行读取函数要把存储层错误转成 `rusqlite` 的转换错误，才能直接用 `?`——
+`conv()` 做这件事。
+
+## 连接设置
+
+每次开连接都设一遍：
+
+```sql
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+```
+
+外键生效是级联删除与 `SET NULL` 能生效的前提。WAL 让读写不互相阻塞，
+`synchronous = NORMAL` 是「断电可能丢最后一次事务」的档位，对本地写作工具够用。
+写事务的行为是 `Immediate`：一上来就拿写锁，串行化写。
+
+忙等待 5 秒，所以两个进程同时写同一个库时，第二个会等第一个而不是立刻报错。

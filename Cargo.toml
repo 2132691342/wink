@@ -9,8 +9,8 @@ edition = "2024"
 rust-version = "1.89"
 publish = false
 license = "GPL-3.0-or-later"
-repository = "https://github.com/wink-app/wink"
-homepage = "https://github.com/wink-app/wink"
+repository = "https://github.com/2132691342/wink"
+homepage = "https://github.com/2132691342/wink"
 
 [workspace.dependencies]
 wink-core = { path = "crates/wink-core" }

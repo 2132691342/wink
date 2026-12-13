@@ -35,21 +35,3 @@ pub fn split_list(text: &str) -> Vec<String> {
 pub fn join_list(items: &[String]) -> String {
     items.join(", ")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lists_round_trip_without_empty_items() {
-        let items = split_list(" 玄幻 , , 热血,群像 ");
-        assert_eq!(items, ["玄幻", "热血", "群像"]);
-        assert_eq!(join_list(&items), "玄幻, 热血, 群像");
-        assert!(split_list(" , ").is_empty());
-    }
-
-    #[test]
-    fn timestamps_are_after_2020() {
-        assert!(now_ms() > 1_577_836_800_000);
-    }
-}

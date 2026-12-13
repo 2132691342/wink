@@ -55,7 +55,7 @@ pub(crate) fn web_fetch(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value
 }
 
 /// 把 HTML 粗略地转成纯文本：去掉脚本、样式、注释与标签，合并空白。
-pub(crate) fn html_to_text(html: &str) -> String {
+pub fn html_to_text(html: &str) -> String {
     let mut out = String::with_capacity(html.len() / 2);
     let mut rest = html;
     while let Some(start) = rest.find('<') {

@@ -4,8 +4,8 @@ Copyright 2026 the wink authors
 This product is licensed under the GNU General Public License, version 3 or (at
 your option) any later version. See the LICENSE file for the full license text.
 
-Website: https://github.com/wink-app/wink
-Source: https://github.com/wink-app/wink
+Website: https://github.com/2132691342/wink
+Source: https://github.com/2132691342/wink
 
 CPUI
 
@@ -24,5 +24,6 @@ wink stores its data in SQLite, statically linked through the rusqlite crate.
 SQLite is in the public domain.
 
 The Chinese writing craft rules bundled with wink (the built-in AgentSkill
-packages) are drawn from publicly known web-novel writing practice and from this
-project's own editorial notes. They contain no third-party copyrighted text.
+packages) are this project's own editorial notes. They contain no third-party
+copyrighted text.
+
