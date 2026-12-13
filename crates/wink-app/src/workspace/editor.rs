@@ -49,6 +49,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     };
 
     // 工具栏
+    let theme = ui.theme();
     let mut act: Option<ActionKind> = None;
     let mut selected_text: Option<String> = None;
     let mut chronicle = false;
@@ -72,7 +73,11 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
             if button(ui, "chapter-save", spec) {
                 workspace.want_save = true;
             }
-            ui.text(if dirty { "未保存" } else { "已保存" }).muted().text_sm();
+            // 「已保存 / 未保存」只占一个字宽，别让它换行把工具栏挤乱。
+            let state = if dirty { "●" } else { "" };
+            if !state.is_empty() {
+                ui.text(state).text_sm().text_color(theme.accent);
+            }
             ui.vertical_separator();
             for kind in ActionKind::ALL {
                 // 动作跑着的时候，别的动作按钮转圈：一眼看得出是它在忙。
@@ -136,7 +141,6 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         });
 
     // 快捷动作的结果
-    let theme = ui.theme();
     if let Some(action) = workspace.action_result.clone() {
         let (kind, original, result, traces) = (
             action.action_kind,

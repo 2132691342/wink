@@ -145,6 +145,8 @@ pub fn capture(out: &Path, dark: bool) -> Result<Vec<PathBuf>, String> {
     let mut written = Vec::new();
     for shot in shots() {
         (shot.setup)(&mut app);
+        // 引导只该出现在它自己的那张图里：拍完就关掉。
+        app.onboarding_open = false;
         if app.show_settings {
             app.settings.reload(&app.store);
         }
