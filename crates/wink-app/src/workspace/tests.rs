@@ -1,0 +1,221 @@
+use crate::runner::{Job, JobResult, JobTag};
+use crate::workspace::{Nav, Workspace};
+use wink_agent::actions::ActionKind;
+use wink_core::ai::{MessageKind, SessionMode};
+use wink_core::chat::ChatMessage;
+use wink_core::model::ChapterKind;
+use wink_store::{Paths, Store};
+
+struct Fixture {
+    store: Store,
+    root: std::path::PathBuf,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn fixture() -> Fixture {
+    let root = std::env::temp_dir().join(format!("wink-workspace-test-{}", std::process::id()));
+    let store = Store::open(Paths::new(&root)).unwrap();
+    Fixture { store, root }
+}
+
+#[test]
+fn a_new_workspace_opens_the_first_chapter() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let volume = db.create_chapter(None, ChapterKind::Volume, "第一卷", None).unwrap();
+    let chapter = db
+        .create_chapter(Some(volume.id), ChapterKind::Chapter, "开端", None)
+        .unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let workspace = Workspace::new(work, db, &fixture.store).unwrap();
+    assert_eq!(workspace.current.as_ref().map(|c| c.id), Some(chapter.id));
+    assert_eq!(workspace.draft, "");
+    assert!(!workspace.dirty());
+    assert!(workspace.expanded.contains(&volume.id));
+    assert_eq!(workspace.model, None);
+}
+
+#[test]
+fn saving_writes_the_draft_once_and_refreshes_the_word_count() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let chapter = db.create_chapter(None, ChapterKind::Chapter, "开端", None).unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+    workspace.draft = "一二三四五".to_owned();
+    assert!(workspace.dirty());
+    assert!(workspace.save_chapter(&fixture.store));
+    assert!(!workspace.dirty());
+    assert_eq!(workspace.work.word_count, 5);
+    assert_eq!(workspace.current.as_ref().unwrap().word_count, 5);
+    // 内容没变时不重复写。
+    assert!(!workspace.save_chapter(&fixture.store));
+    assert_eq!(fixture.store.work(workspace.work.id).unwrap().unwrap().word_count, 5);
+    assert_eq!(
+        workspace.db.revisions(chapter.id).unwrap().len(),
+        0,
+        "第一次写正文不留快照"
+    );
+    workspace.draft = "一二三四五六".to_owned();
+    assert!(workspace.save_chapter(&fixture.store));
+    assert_eq!(workspace.db.revisions(chapter.id).unwrap().len(), 1);
+}
+
+#[test]
+fn sending_stores_the_user_message_and_returns_a_job() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+    let provider = fixture
+        .store
+        .create_provider("P", wink_core::ai::Protocol::OpenAi, "https://x", "k")
+        .unwrap();
+    let model = fixture
+        .store
+        .upsert_model(provider.id, "m", "m", wink_core::ai::ModelCaps::default())
+        .unwrap();
+    workspace.model = Some(model.id);
+
+    assert!(workspace.send("  ".to_owned()).is_none());
+    let job = workspace.send("写一段".to_owned()).expect("应返回任务");
+    assert!(
+        matches!(job, Job::Chat { session, model: id, .. } if session == workspace.session.unwrap() && id == model.id)
+    );
+    assert_eq!(workspace.messages.len(), 1);
+    assert_eq!(workspace.messages[0].message_role, "user");
+    assert_eq!(workspace.messages[0].message_content, "写一段");
+    // 同一个会话里再发一条，沿用会话。
+    let session = workspace.session;
+    assert!(workspace.send("再来".to_owned()).is_some());
+    assert_eq!(workspace.session, session);
+    assert_eq!(workspace.messages.len(), 2);
+}
+
+#[test]
+fn without_a_model_nothing_is_sent() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+    assert!(workspace.send("写一段".to_owned()).is_none());
+    assert!(workspace.messages.is_empty());
+}
+
+#[test]
+fn job_results_are_applied_to_the_session() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+    let session = workspace
+        .db
+        .create_session("对话", SessionMode::Chat, None, None)
+        .unwrap();
+    workspace.open_session(Some(session.id));
+
+    workspace.on_job_result(JobResult::Delta {
+        session: session.id,
+        text: "你好".to_owned(),
+        reasoning: "想".to_owned(),
+    });
+    assert_eq!(workspace.streaming, "你好");
+    assert_eq!(workspace.reasoning, "想");
+    workspace.on_job_result(JobResult::ToolStep {
+        session: session.id,
+        tool: "chapter_list".to_owned(),
+        summary: "列出章节树".to_owned(),
+        ok: None,
+    });
+    workspace.on_job_result(JobResult::ToolStep {
+        session: session.id,
+        tool: "chapter_list".to_owned(),
+        summary: String::new(),
+        ok: Some(true),
+    });
+    assert_eq!(
+        workspace.steps,
+        [("chapter_list".to_owned(), "列出章节树".to_owned(), Some(true))]
+    );
+
+    let reply = ChatMessage::assistant("写好了。");
+    let tool = ChatMessage::tool("c1", "chapter_list", "章节列表");
+    workspace.on_job_result(JobResult::Chat {
+        session: session.id,
+        messages: vec![reply, tool],
+        reply: "写好了。".to_owned(),
+        usage: wink_core::chat::Usage {
+            input_tokens: 1,
+            output_tokens: 2,
+            ..Default::default()
+        },
+        tools: vec!["chapter_list".to_owned()],
+    });
+    assert!(workspace.streaming.is_empty());
+    assert!(workspace.steps.is_empty());
+    assert_eq!(workspace.messages.len(), 2);
+    assert_eq!(workspace.messages[0].message_content, "写好了。");
+    assert_eq!(workspace.messages[0].token_usage.unwrap().output_tokens, 2);
+    assert_eq!(workspace.messages[1].message_kind, MessageKind::ToolResult);
+}
+
+#[test]
+fn a_failed_job_clears_the_streaming_state() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+    workspace.streaming = "半句".to_owned();
+    workspace.steps.push(("t".to_owned(), String::new(), None));
+    workspace.on_job_failed(JobTag::Session(1), "网络错误");
+    assert!(workspace.streaming.is_empty());
+    assert!(workspace.steps.is_empty());
+}
+
+#[test]
+fn action_results_are_held_until_applied() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let chapter = db.create_chapter(None, ChapterKind::Chapter, "开端", None).unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+    workspace.draft = "他走了。".to_owned();
+    assert!(workspace.act(ActionKind::Polish, None).is_none(), "没有模型时不发起");
+    workspace.model = Some(1);
+    let job = workspace
+        .act(ActionKind::Humanize, Some("他走了。".to_owned()))
+        .unwrap();
+    assert!(matches!(job, Job::Action { chapter: id, kind: ActionKind::Humanize, .. } if id == chapter.id));
+    workspace.on_job_result(JobResult::Action {
+        chapter: chapter.id,
+        kind: ActionKind::Humanize,
+        original: "他走了。".to_owned(),
+        text: "他走了，头也不回。".to_owned(),
+        traces: Some((2, 0)),
+    });
+    let action = workspace.action_result.clone().unwrap();
+    assert_eq!(action.action_kind, ActionKind::Humanize);
+    assert_eq!(action.result_text, "他走了，头也不回。");
+    assert_eq!(action.trace_counts, Some((2, 0)));
+}
+
+#[test]
+fn navigation_labels_and_icons_are_defined() {
+    for nav in Nav::ALL {
+        assert!(!nav.label().is_empty());
+        let _ = nav.icon();
+    }
+    assert_eq!(Nav::ALL.len(), 8);
+}

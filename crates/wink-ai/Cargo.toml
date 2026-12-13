@@ -1,0 +1,19 @@
+[package]
+name = "wink-ai"
+description = "wink 的 BYOK 模型网关：OpenAI 兼容、Anthropic、Gemini、OpenAI Responses 四种协议的统一流式对话与工具调用。"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+wink-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true

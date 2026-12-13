@@ -1,0 +1,8 @@
+# 仓库里统一用 LF：Windows 上检出时由 Git 转换，避免每个文件都带着 CRLF 的差异。
+* text=auto eol=lf
+
+# 二进制文件不做转换。
+*.png binary
+*.jpg binary
+*.ico binary
+*.db binary

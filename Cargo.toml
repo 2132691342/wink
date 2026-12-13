@@ -1,0 +1,68 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/wink"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "GPL-3.0-or-later"
+repository = "https://github.com/wink-app/wink"
+homepage = "https://github.com/wink-app/wink"
+
+[workspace.dependencies]
+wink-core = { path = "crates/wink-core" }
+wink-store = { path = "crates/wink-store" }
+wink-ai = { path = "crates/wink-ai" }
+wink-agent = { path = "crates/wink-agent" }
+wink-app = { path = "crates/wink-app" }
+
+# 界面：CPUI（Apache-2.0）及其图标集。
+cpui = { version = "0.3.0", features = ["i18n", "jpeg", "png"] }
+cpui-icons = "0.3.0"
+
+# 数据：SQLite 静态链接，随程序分发。
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 技能包 frontmatter（YAML）。
+serde_yaml_ng = "0.10"
+sha2 = "0.10"
+# BYOK 的 HTTP 客户端：纯 Rust 的 TLS，不带 OpenSSL。
+ureq = { version = "3", features = ["json"] }
+# Markdown 正文预览与导出。
+pulldown-cmark = { version = "0.13", default-features = false, features = ["simd"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "warn"
+private_intra_doc_links = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+missing_safety_doc = "warn"
+undocumented_unsafe_blocks = "warn"
+doc_markdown = "warn"
+
+# 依赖在 dev 构建下也开优化，否则文字整形和逐像素合成太慢，无法评估交互的流畅度；
+# 自己的 crate 保持 0，编译快。
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

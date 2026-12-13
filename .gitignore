@@ -1,0 +1,11 @@
+/target/
+/release/
+samples/
+.DS_Store
+docs/
+.idea/
+.vscode/
+.zcode/
+*.db-journal
+*.db-wal
+*.db-shm

@@ -1,0 +1,19 @@
+[package]
+name = "wink-core"
+description = "wink 的领域模型与纯文本工具：作品、章节、实体、AI 会话的类型，以及字数统计、中文排版和技能包解析。无 IO、无界面。"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

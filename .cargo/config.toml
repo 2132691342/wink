@@ -1,0 +1,4 @@
+# MSVC 目标静态链接 C 运行库：发布的程序在没有安装 Visual C++ 运行库的 Windows 上也能启动。
+# 设置 `RUSTFLAGS` 环境变量时本项不生效。
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

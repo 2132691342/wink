@@ -1,0 +1,24 @@
+[package]
+name = "wink-app"
+description = "wink 桌面程序的实现：书架、小说工作区、AI 面板与设置。"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+wink-core.workspace = true
+wink-store.workspace = true
+wink-ai.workspace = true
+wink-agent.workspace = true
+cpui.workspace = true
+cpui-icons.workspace = true
+cpui-render = "0.3.0"
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "wink"
+description = "wink 可执行文件的入口，程序的实现在 wink-app 中。"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+wink-app.workspace = true
+
+[lints]
+workspace = true

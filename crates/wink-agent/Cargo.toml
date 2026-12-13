@@ -1,0 +1,21 @@
+[package]
+name = "wink-agent"
+description = "wink 的智能体：提示词组装、AgentSkill 按需加载、工具循环与权限审批、议事厅、快捷动作、记忆提取与整理。"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+wink-core.workspace = true
+wink-store.workspace = true
+wink-ai.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true
