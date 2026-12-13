@@ -51,8 +51,17 @@ light.exe -nologo \
 然后验证：
 
 ```powershell
-packaging\verify-msi.ps1
+packaging\verify-msi.ps1 <wink.msi 的路径>
 ```
+
+## 两个坑
+
+**PowerShell 脚本要存成 UTF-8 带 BOM。** Windows 自带的 PowerShell 5.1 会把没有 BOM 的
+UTF-8 当成 ANSI 读，脚本里的中文就变成乱码，解析直接报错。`verify-msi.ps1` 开头那个
+看不见的 BOM 就是干这个的，别删。
+
+**WiX 3 的代码页要单独设。** 默认的 1252（西欧）装不下中文，中文会变成乱码。
+`wink.wxl` 用 `-loc` 传进去，把数据库代码页设成 UTF-8（65001）。
 
 ## 改了程序名或版本号要动哪里
 
