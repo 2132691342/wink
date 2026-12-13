@@ -121,7 +121,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $stage = Join-Path $env:RUNNER_TEMP 'wink'
-          $name = "wink-$env:GITHUB_REF_NAME-${{ matrix.target }}"
+          # 发版时用 tag 名（v1.0.0），平时用分支名。文件名里不能有斜杠。
+          $ref = $env:GITHUB_REF_NAME -replace '[^A-Za-z0-9._-]', '_'
+          $name = "wink-$ref-${{ matrix.target }}"
           if ("${{ matrix.target }}" -eq 'x86_64-pc-windows-msvc') {
             Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "$env:RUNNER_TEMP\$name.zip"
             "ASSET=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -146,6 +148,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      # gh 需要一个 git 仓库来定位当前提交，所以这里要 checkout。
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/packages
@@ -157,12 +161,10 @@ jobs:
           sha256sum ./*.tar.gz ./*.zip > checksums.txt
           cat checksums.txt
 
-      - name: 建发行版
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: 写发行说明
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/packages"
+          packages="$RUNNER_TEMP/packages"
           {
             echo "wink $GITHUB_REF_NAME —— 开源免费的 AI 小说工作台。"
             echo
@@ -179,14 +181,21 @@ jobs:
             echo
             echo "校验和："
             echo '```'
-            cat checksums.txt
+            cat "$packages/checksums.txt"
             echo '```'
-          } > notes.md
+          } > "$RUNNER_TEMP/notes.md"
+
+      - name: 建发行版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          packages="$RUNNER_TEMP/packages"
           # tag 被强制覆盖过时，同名发行版可能还在：先删掉再建。
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release delete "$GITHUB_REF_NAME" --yes
           fi
           gh release create "$GITHUB_REF_NAME" \
             --title "wink $GITHUB_REF_NAME" \
-            --notes-file notes.md \
-            ./*.tar.gz ./*.zip checksums.txt
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "$packages"/*.tar.gz "$packages"/*.zip "$packages/checksums.txt"
