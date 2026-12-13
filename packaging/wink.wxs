@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  wink 的 Windows 安装包定义。
+
+  每用户安装：装到用户的 LocalAppData，不需要管理员权限，普通用户双击就能装。
+  桌面快捷方式本来就属于用户目录，这样两边的权限是一致的。
+
+  装到：%LOCALAPPDATA%\Programs\wink
+  登记：开始菜单（用户级）、桌面快捷方式、卸载项（设置 → 应用）
+
+  每用户安装的组件按 MSI 的规矩，KeyPath 用 HKCU 的注册表项，不用文件——
+  否则程序升级时文件不会被正确覆盖。
+
+  构建时需要的值从命令行传进来（见 .github/workflows/ci.yml）：
+    -dWinkVersion=<版本>      产品版本
+    -dSourceDir=<目录>        装进包里文件所在目录
+    -dIconFile=<图标文件>
+
+  中文界面靠 wink.wxl：它把 MSI 数据库的代码页设成 UTF-8，默认的 1252 装不下中文。
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+
+  <?define ProductName = "wink" ?>
+  <?define Manufacturer = "the wink authors" ?>
+  <?define ProductVersion = "$(var.WinkVersion)" ?>
+
+  <Product Id="*"
+           Name="$(var.ProductName)"
+           Language="2052"
+           Version="$(var.ProductVersion)"
+           Manufacturer="$(var.Manufacturer)"
+           UpgradeCode="8B3C1F42-6D5A-4E7B-9C2D-5A1E7B4D9F63">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             Platform="x64"
+             Description="wink —— 开源免费的 AI 小说工作台" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="已经装了更新的版本。" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- 开始菜单与桌面图标 -->
+    <Icon Id="WinkIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="WinkIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/2132691342/wink" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="wink">
+            <Component Id="MainExecutable" Guid="C3E7A9D1-4B62-4F85-9E10-7D2A5B8C6F43">
+              <File Id="wink.exe" Name="wink.exe" Source="$(var.SourceDir)\wink.exe" />
+              <RegistryValue Root="HKCU" Key="Software\wink" Name="exe" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+            <Component Id="LicenseFile" Guid="5F81B3C7-2A94-4D68-B1E5-8C09D3F7A612">
+              <File Id="LICENSE.txt" Name="LICENSE.txt" Source="$(var.SourceDir)\LICENSE" />
+              <RegistryValue Root="HKCU" Key="Software\wink" Name="license" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+            <Component Id="NoticeFile" Guid="9D24E7B5-6C18-4A93-8F72-B05C1E9D3A78">
+              <File Id="NOTICE.txt" Name="NOTICE.txt" Source="$(var.SourceDir)\NOTICE" />
+              <RegistryValue Root="HKCU" Key="Software\wink" Name="notice" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+            <Component Id="ReadmeFile" Guid="1E47F8C3-7D25-4B60-9C81-A3F6D2E8B594">
+              <File Id="README.md" Name="README.md" Source="$(var.SourceDir)\README.md" />
+              <RegistryValue Root="HKCU" Key="Software\wink" Name="readme" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="wink" />
+      </Directory>
+
+      <Directory Id="DesktopFolder" Name="Desktop" />
+    </Directory>
+
+    <!-- 卸载时把装程序用的目录一并清掉。 -->
+    <Component Id="CleanupFolders" Directory="ProgramsFolder" Guid="D5A2C4E9-8B37-4F16-A7D4-3E9B1C6F2A08">
+      <RegistryValue Root="HKCU" Key="Software\wink" Name="cleanup" Type="integer" Value="1" KeyPath="yes" />
+      <RemoveFolder Id="RemoveINSTALLFOLDER" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+    </Component>
+
+    <!-- 开始菜单项。 -->
+    <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="A1C7E4B2-9D63-4F58-8B21-C0E5F3D7A964">
+      <Shortcut Id="StartMenuShortcut"
+                Name="wink"
+                Description="开源免费的 AI 小说工作台"
+                Target="[INSTALLFOLDER]wink.exe"
+                Icon="WinkIcon"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\wink" Name="startmenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- 桌面快捷方式：装到用户目录，KeyPath 必须是 HKCU 的注册表项。 -->
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="B2D8F5C3-AE74-4A69-9C32-D1F6A4E8B075">
+      <RegistryValue Root="HKCU" Key="Software\wink" Name="desktop" Type="integer" Value="1" KeyPath="yes" />
+      <Shortcut Id="DesktopShortcut"
+                Name="wink"
+                Description="开源免费的 AI 小说工作台"
+                Target="[INSTALLFOLDER]wink.exe"
+                Icon="WinkIcon"
+                WorkingDirectory="INSTALLFOLDER" />
+    </Component>
+
+    <Feature Id="MainProgram" Title="wink" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="LicenseFile" />
+      <ComponentRef Id="NoticeFile" />
+      <ComponentRef Id="ReadmeFile" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="CleanupFolders" />
+    </Feature>
+
+    <UIRef Id="WixUI_InstallDir" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+  </Product>
+</Wix>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  wink 的本地化设置。
+
+  单独一个 .wxl 文件，用 `light -loc` 传进去：
+  它把 MSI 数据库的代码页设成 UTF-8（65001），这样中文的界面文字与快捷方式名
+  才不会变成乱码。默认的 1252（西欧）装不下中文。
+-->
+<WixLocalization xmlns="http://schemas.microsoft.com/wix/2006/localization"
+                  Codepage="65001"
+                  Culture="zh-CN" />

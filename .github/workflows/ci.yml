@@ -86,8 +86,6 @@ jobs:
           # Linux 用 22.04 构建：glibc 更老，能在更多发行版上跑。
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
           - os: macos-15-intel
             target: x86_64-apple-darwin
           - os: macos-15
@@ -108,29 +106,18 @@ jobs:
           stage="$RUNNER_TEMP/wink"
           rm -rf "$stage"
           mkdir -p "$stage"
-          binary="wink"
-          if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
-            binary="wink.exe"
-          fi
-          cp "target/${{ matrix.target }}/release/$binary" "$stage/$binary"
+          cp "target/${{ matrix.target }}/release/wink" "$stage/wink"
           cp LICENSE NOTICE README.md "$stage/"
 
-      # Windows 用 Compress-Archive（系统自带），其余用 tar。
       - name: 打包
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          $stage = Join-Path $env:RUNNER_TEMP 'wink'
+          set -euo pipefail
           # 发版时用 tag 名（v1.0.0），平时用分支名。文件名里不能有斜杠。
-          $ref = $env:GITHUB_REF_NAME -replace '[^A-Za-z0-9._-]', '_'
-          $name = "wink-$ref-${{ matrix.target }}"
-          if ("${{ matrix.target }}" -eq 'x86_64-pc-windows-msvc') {
-            Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "$env:RUNNER_TEMP\$name.zip"
-            "ASSET=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          } else {
-            tar -czf "$env:RUNNER_TEMP/$name.tar.gz" -C $stage .
-            "ASSET=$name.tar.gz" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          }
+          ref="${GITHUB_REF_NAME//[^A-Za-z0-9._-]/_}"
+          name="wink-$ref-${{ matrix.target }}"
+          tar -czf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP/wink" .
+          echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -139,10 +126,95 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  windows:
+    name: Build (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: x86_64-pc-windows-msvc
+      - run: cargo build --release --target x86_64-pc-windows-msvc
+
+      # 装 WiX 工具链：用来生成 MSI 安装包。
+      - name: 装 WiX
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '3.9.1208'
+          $pkg = "$env:RUNNER_TEMP\wix.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/wix.toolset/$version/wix.toolset.$version.nupkg" -OutFile $pkg
+          Expand-Archive -Path $pkg -DestinationPath "$env:RUNNER_TEMP\wix" -Force
+          # candle / light 在 tools\wix 下。
+          echo "WIX=$env:RUNNER_TEMP\wix\tools\wix" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      # 收集文件：MSI 里要装的 exe 与许可证。
+      - name: 收集文件
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'wink'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item 'target\x86_64-pc-windows-msvc\release\wink.exe' "$stage\wink.exe"
+          Copy-Item 'LICENSE' "$stage\LICENSE"
+          Copy-Item 'NOTICE' "$stage\NOTICE"
+          Copy-Item 'README.md' "$stage\README.md"
+
+      # 生成 MSI：每用户安装，不需要管理员权限。
+      - name: 生成 MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'wink'
+          $version = (Select-String -Path 'Cargo.toml' -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+          & "$env:WIX\candle.exe" -nologo -arch x64 `
+            "-dWinkVersion=$version" `
+            "-dSourceDir=$stage" `
+            "-dIconFile=$PWD\assets\wink.ico" `
+            -out "$env:RUNNER_TEMP\wink.wixobj" packaging\wink.wxs
+          if ($LASTEXITCODE -ne 0) { throw 'candle 失败' }
+          & "$env:WIX\light.exe" -nologo `
+            -ext WixUIExtension -ext WixUtilExtension `
+            -loc packaging\wink.wxl `
+            -out "$env:RUNNER_TEMP\wink.msi" "$env:RUNNER_TEMP\wink.wixobj"
+          if ($LASTEXITCODE -ne 0) { throw 'light 失败' }
+
+      # 装一次再卸掉，确认这个包真能用。
+      - name: 试装
+        shell: pwsh
+        run: packaging\verify-msi.ps1
+
+      # 打包成 zip：给不想装的人直接用。
+      - name: 打包便携版
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'wink'
+          $ref = $env:GITHUB_REF_NAME -replace '[^A-Za-z0-9._-]', '_'
+          $name = "wink-$ref-x86_64-pc-windows-msvc"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "$env:RUNNER_TEMP\$name.zip"
+          "ASSET=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "MSI=$name.msi" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ runner.temp }}/${{ env.ASSET }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.MSI }}
+          path: ${{ runner.temp }}/wink.msi
+          if-no-files-found: error
+          retention-days: 30
+
   release:
     name: Release
     # 只有检查全过了才发布。
-    needs: [fmt, check, test, build]
+    needs: [fmt, check, test, build, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -158,7 +230,7 @@ jobs:
       - name: 校验和
         run: |
           cd "$RUNNER_TEMP/packages"
-          sha256sum ./*.tar.gz ./*.zip > checksums.txt
+          sha256sum ./*.tar.gz ./*.zip ./*.msi > checksums.txt
           cat checksums.txt
 
       - name: 写发行说明
@@ -170,16 +242,25 @@ jobs:
             echo
             echo "全部功能免费，没有会员，没有登录。密钥只存在你自己的电脑上。"
             echo
-            echo "各平台取对应的一个包："
+            echo "## Windows"
             echo
-            echo "- **Windows**：\`wink-$GITHUB_REF_NAME-x86_64-pc-windows-msvc.zip\`，解压后双击 \`wink.exe\`。"
+            echo "下载 \`wink-$GITHUB_REF_NAME-x86_64-pc-windows-msvc.msi\`，双击安装。"
+            echo "不需要管理员权限，装完有开始菜单与桌面快捷方式，"
+            echo "卸载走「设置 → 应用 → 已安装的应用」。"
+            echo
+            echo "不想装的话也可以用 \`wink-$GITHUB_REF_NAME-x86_64-pc-windows-msvc.zip\`："
+            echo "解压后双击 \`wink.exe\` 即可，程序不需要装任何运行库。"
+            echo
+            echo "## macOS 与 Linux"
+            echo
             echo "- **macOS（Apple 芯片）**：\`wink-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz\`。"
             echo "- **macOS（Intel）**：\`wink-$GITHUB_REF_NAME-x86_64-apple-darwin.tar.gz\`。"
             echo "- **Linux**：\`wink-$GITHUB_REF_NAME-x86_64-unknown-linux-gnu.tar.gz\`。"
             echo
             echo "解压后运行 \`wink\`。首次启动走一遍引导，填自己的 API Key 即可。"
             echo
-            echo "校验和："
+            echo "## 校验和"
+            echo
             echo '```'
             cat "$packages/checksums.txt"
             echo '```'
@@ -198,4 +279,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --title "wink $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            "$packages"/*.tar.gz "$packages"/*.zip "$packages/checksums.txt"
+            "$packages"/*.msi "$packages"/*.tar.gz "$packages"/*.zip "$packages/checksums.txt"

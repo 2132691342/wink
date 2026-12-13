@@ -40,12 +40,18 @@ AI 不只是聊天——它能直接读写你这部作品：查设定、写正�
 
 ## 下载与构建
 
-**下载发行包**：在 [Releases](https://github.com/2132691342/wink/releases) 页面取对应平台的包，
-解压后运行 `wink` 即可。包里是可执行文件加许可证与说明，没有别的依赖。
+**Windows**：下载 `.msi` 双击安装。不需要管理员权限，装完有开始菜单与桌面快捷方式，
+卸载走「设置 → 应用 → 已安装的应用」。程序是静态链接的，**不需要装任何运行库**。
+
+不想装的话也可以用 `.zip`：解压后双击 `wink.exe` 即可。
+
+**macOS 与 Linux**：下载 `.tar.gz` 解压后运行 `wink`。
+
+在 [Releases](https://github.com/2132691342/wink/releases) 页面取对应平台的包：
 
 | 平台 | 取哪个包 |
 | --- | --- |
-| Windows | `wink-<版本>-x86_64-pc-windows-msvc.zip`，解压后双击 `wink.exe` |
+| Windows | `wink-<版本>-x86_64-pc-windows-msvc.msi`（或同名 `.zip`） |
 | macOS（Apple 芯片） | `wink-<版本>-aarch64-apple-darwin.tar.gz` |
 | macOS（Intel） | `wink-<版本>-x86_64-apple-darwin.tar.gz` |
 | Linux | `wink-<版本>-x86_64-unknown-linux-gnu.tar.gz` |

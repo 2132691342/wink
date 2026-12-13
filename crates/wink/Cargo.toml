@@ -12,5 +12,9 @@ homepage.workspace = true
 [dependencies]
 wink-app.workspace = true
 
+# 只在 Windows 上用来把图标嵌进 exe。
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+
 [lints]
 workspace = true
