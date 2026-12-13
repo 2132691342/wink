@@ -85,7 +85,11 @@ created_at / created_by / updated_at / updated_by / deleted_at / remark
 | 会话 `sessions` | 聊天记录不回收；`messages` 由外键级联 |
 | 作品库文件 | 一部作品可能几百 MB，留着占地方；全局库里的行是软删的 |
 
-删除章节会连带软删它的直接子章节；更深层的由上层递归调用处理。
+删除章节会连带软删它的**直接**子章节。
+
+只处理一层：孙章节不会被删，仍然出现在章节列表里（它们的父节点指向一个已删除的
+章节）。这是当前的行为，不是遗漏——卷下面只有章、章下面没有子节点，所以实际用起来
+够用。
 
 ## 迁移
 
@@ -130,11 +134,12 @@ created_at / created_by / updated_at / updated_by / deleted_at / remark
 枚举以 serde 的 `snake_case` 文本存列（`drafting`、`open_ai`、`pending`），
 用 `enum_text`（序列化后去引号）写、`enum_from`（反序列化时包引号）读。
 
-注意有两套名字，别混：
+注意有几套名字，别混：
 
-- `label()` / `from_label()` 是**界面上显示的中文名**，只给 UI 用。
-- `key()` / `from_key()` 才是**数据库里存的值**，给 `Slot`、`EntityKind`、
-  `MessageKind` 用。
+- `label()` 是**界面上显示的中文名**，只给 UI 用。多数枚举还有配套的 `from_label()`。
+- `key()` / `from_key()` 是**数据库里存的值**。`Slot`、`EntityKind`、`MessageKind`
+  用的是这一套——它们的键是英文的（`chat`、`item`、`text`），跟界面上的中文名不是一回事。
+  `MessageKind` 只有键，没有中文名。
 
 ## 业务规则沉在存储层
 

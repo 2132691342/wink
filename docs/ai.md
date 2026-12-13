@@ -9,14 +9,19 @@
 契约：
 
 ```rust
-ChatRequest  { model_name, chat_messages, system_prompt, tool_specs,
-                sampling_temperature, max_output_tokens, reasoning_effort }
-ChatMessage  { message_role, message_content, reasoning_content,
-                tool_calls, tool_call_id, tool_name }
+ChatRequest  { model_name: String, chat_messages: Vec<ChatMessage>,
+                system_prompt: Option<String>, tool_specs: Vec<ToolSpec>,
+                sampling_temperature: Option<f32>, max_output_tokens: Option<u32>,
+                reasoning_effort: Option<ReasoningEffort> }
+ChatMessage  { message_role: ChatRole, message_content: String,
+                reasoning_content: Option<String>, tool_calls: Vec<ToolCall>,
+                tool_call_id: Option<String>, tool_name: Option<String> }
 ToolSpec     { tool_name, tool_description, tool_parameters }
-ToolCall     { tool_call_id, tool_name, tool_arguments }
+ToolCall     { tool_call_id: String, tool_name: String, tool_arguments: String }
 StreamEvent  = Text(String) | Reasoning(String) | ToolCall(ToolCall) | Usage(Usage)
-ChatResult   { reply_message, token_usage }
+ChatResult   { reply_message: ChatMessage, token_usage: Option<Usage> }
+Usage        { input_tokens, output_tokens, cache_read_tokens,
+                cache_write_tokens, reasoning_tokens }
 ```
 
 几个约定：
@@ -28,10 +33,12 @@ ChatResult   { reply_message, token_usage }
   请求体保持干净。
 - **工具定义是严格的 object schema。** `ToolSpec::object` 统一生成
   `additionalProperties: false`，所有工具都拒绝多余的参数。
+- **用量里的推理 token 不计入总量。** `Usage::total()` 只加输入、输出与两个缓存字段，
+  因为推理 token 是输出的子集，加进去会重复计数。
 
 ## 四个适配器
 
-每个协议一个模块，对外是**同一组函数名**，签名也一致：
+每个协议一个模块，对外是**同一组函数名**，签名也基本一致：
 
 ```rust
 fn chat_url(base_url: &str) -> String
@@ -44,8 +51,14 @@ fn parse_response(value: &Value) -> Result<ChatResult>
 fn parse_models(value: &Value) -> Vec<String>
 ```
 
-（Gemini 的 `chat_url` 多一个模型名参数，`body` 少一个 `stream` 参数，因为它没有
-非流式的统一形态。）
+两处例外：
+
+- **Anthropic 的 `on_event` 多一个 SSE 事件名参数**：
+  `on_event(state, sse_event_name, data, sink)`。因为 Anthropic 用 `event:` 区分事件类型，
+  光看 `data:` 分不出是正文、思考还是工具调用。
+- **Gemini 的 `chat_url` 多一个模型名参数**（模型名在路径里），`body` 少一个 `stream`
+  参数（流式与否体现在端点上：流式用 `streamGenerateContent?alt=sse`，非流式用
+  `generateContent`，所以 Gemini 还有一个 `sync_url(base_url, model)`）。
 
 所以 `client.rs` 只需要一个 `match endpoint.protocol` 就能分派。**加一个新协议 =
 加一个模块 + 加一个 match 分支。**
@@ -129,13 +142,16 @@ Anthropic 的规则稍微不同：Base URL 里没有 `/v1` 时会自动补上。
 
 ```rust
 trait ChatModel: Send + Sync {
-    fn stream(&self, request, cancel, sink) -> Result<ChatResult>;
-    fn list_models(&self) -> Result<Vec<String>>;
+    fn stream(&self, request, cancel, sink) -> wink_core::Result<ChatResult>;
+    fn list_models(&self) -> wink_core::Result<Vec<String>>;
 }
 ```
 
 这是 `wink-agent` 唯一认识的模型入口。`wink-agent` 里没有任何地方提到具体供应商——
 测试用的是一个「按剧本回复」的假模型，实现的就是这个 trait。
+
+trait 用的是 `wink_core::Result`（`wink_core::Error`），网关层自己的 `wink_ai::Error`
+通过 `From` 转过去。
 
 ## 错误
 

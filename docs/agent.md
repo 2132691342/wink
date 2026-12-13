@@ -20,8 +20,10 @@ builtin     内置的人格、提示片段与技能包
 
 ```rust
 run_turn(store, work, session_id, model, provider_id, model_id, config,
-         history, cancel, responder, events, record_usage) -> TurnOutput
+         history, cancel, responder, events, record_usage) -> Result<TurnOutput>
 ```
+
+出错时返回 `Err`（存储错误、模型错误、格式错误、读写错误四种）。
 
 流程：
 
@@ -134,7 +136,7 @@ PermissionScope::Global | Work | Session | Once
   之前的那一段）。
 - 动作：完全相同（`chapter_update`）或 `*`（这个工具的全部动作）。
 
-命中之后算**具体程度**（0–4）：
+命中之后算**具体程度**（1–4；0 是「不匹配」的哨兵值，不参与比较）：
 
 | 程度 | 含义 |
 | --- | --- |
@@ -196,8 +198,11 @@ PermissionScope::Global | Work | Session | Once
 | 选项 | 场景 |
 | --- | --- |
 | `default()` | 完整对话 |
-| `writing()` | 快捷动作：只要片段与规则，不要作品上下文 |
+| `writing()` | 只要片段与规则，不要作品上下文 |
 | `bare()` | 只要人格与仲裁 |
+
+快捷动作不走这条路：它自己拼提示（共享片段 + 动作指令 + 作品规则），
+不走 `PromptOptions`。
 
 ### 技能不注入正文
 
@@ -313,7 +318,7 @@ frontmatter 里 `name` 必填，可带 `when_to_use`、`description`、`call_nam
 | 去 AI 味 | `traces.md`（AI 痕迹对照表） |
 | 文风仿写 | — |
 
-安装到作品库时**不覆盖已存在的同名内置技能**——用户改过的版本要保留。
+安装到作品库时**不覆盖已存在的同名内置技能**——比的是调用名，所以用户改过的版本要保留。
 
 ## 内置人格
 
@@ -345,6 +350,8 @@ frontmatter 里 `name` 必填，可带 `when_to_use`、`description`、`call_nam
 【下文】  选中文字之后的内容（截到 800 字，留头部）
 【要求】  动作的附加要求
 ```
+
+上下文是空的就不出这一段——现在的界面只传选中的文字，所以实际只有「选中」与「要求」。
 
 续写不需要「选中」，其余动作没有选中文本就拒绝。
 

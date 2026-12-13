@@ -51,7 +51,8 @@ cargo build --release
 产物在 `target/release/wink`。Windows 上需要
 [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) 与 Rust 工具链。
 
-需要 Rust 1.89 或更高（见 `rust-toolchain.toml`）。
+工具链版本见 `rust-toolchain.toml`（固定到 1.99.1）；代码本身要求 Rust 1.89 或更高
+（见 `Cargo.toml` 的 `rust-version`）。
 
 ```bash
 cargo test --workspace          # 跑测试
