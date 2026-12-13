@@ -19,7 +19,10 @@ impl Drop for Fixture {
 }
 
 fn fixture() -> Fixture {
-    let root = std::env::temp_dir().join(format!("wink-workspace-test-{}", std::process::id()));
+    // 每个测试一个自己的目录：同一进程里的测试并行跑，共用目录会互相抢库。
+    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let serial = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("wink-workspace-test-{}-{serial}", std::process::id()));
     let store = Store::open(Paths::new(&root)).unwrap();
     Fixture { store, root }
 }
