@@ -4,12 +4,16 @@
 # 依赖缓存按平台分开存：clippy 只需要依赖的元数据，测试需要它们编译好。
 #
 # 格式检查单独一个 job，因为它在所有平台上结果都一样，不需要跑三遍。
+#
+# 打 tag（`v*`）时，除了这些检查，还会把四个平台的发行包收集起来，建一个 GitHub Release。
+# 每个平台在原生架构上构建，不做交叉编译，所以产物是自包含的单文件。
 
 name: CI
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -73,16 +77,116 @@ jobs:
       - run: cargo test --workspace
 
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          # Linux 用 22.04 构建：glibc 更老，能在更多发行版上跑。
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.os }}-build
-      - run: cargo build --release
+          key: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+
+      # 放进一个目录：可执行文件 + 许可证 + 说明。GPL 要求分发时带上许可证。
+      - name: 收集文件
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/wink"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          binary="wink"
+          if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
+            binary="wink.exe"
+          fi
+          cp "target/${{ matrix.target }}/release/$binary" "$stage/$binary"
+          cp LICENSE NOTICE README.md "$stage/"
+
+      # Windows 用 Compress-Archive（系统自带），其余用 tar。
+      - name: 打包
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'wink'
+          $name = "wink-$env:GITHUB_REF_NAME-${{ matrix.target }}"
+          if ("${{ matrix.target }}" -eq 'x86_64-pc-windows-msvc') {
+            Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "$env:RUNNER_TEMP\$name.zip"
+            "ASSET=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          } else {
+            tar -czf "$env:RUNNER_TEMP/$name.tar.gz" -C $stage .
+            "ASSET=$name.tar.gz" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ runner.temp }}/${{ env.ASSET }}
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Release
+    # 只有检查全过了才发布。
+    needs: [fmt, check, test, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+
+      - name: 校验和
+        run: |
+          cd "$RUNNER_TEMP/packages"
+          sha256sum ./*.tar.gz ./*.zip > checksums.txt
+          cat checksums.txt
+
+      - name: 建发行版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/packages"
+          {
+            echo "wink $GITHUB_REF_NAME —— 开源免费的 AI 小说工作台。"
+            echo
+            echo "全部功能免费，没有会员，没有登录。密钥只存在你自己的电脑上。"
+            echo
+            echo "各平台取对应的一个包："
+            echo
+            echo "- **Windows**：\`wink-$GITHUB_REF_NAME-x86_64-pc-windows-msvc.zip\`，解压后双击 \`wink.exe\`。"
+            echo "- **macOS（Apple 芯片）**：\`wink-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz\`。"
+            echo "- **macOS（Intel）**：\`wink-$GITHUB_REF_NAME-x86_64-apple-darwin.tar.gz\`。"
+            echo "- **Linux**：\`wink-$GITHUB_REF_NAME-x86_64-unknown-linux-gnu.tar.gz\`。"
+            echo
+            echo "解压后运行 \`wink\`。首次启动走一遍引导，填自己的 API Key 即可。"
+            echo
+            echo "校验和："
+            echo '```'
+            cat checksums.txt
+            echo '```'
+          } > notes.md
+          # tag 被强制覆盖过时，同名发行版可能还在：先删掉再建。
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release delete "$GITHUB_REF_NAME" --yes
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            --title "wink $GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            ./*.tar.gz ./*.zip checksums.txt

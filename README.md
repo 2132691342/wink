@@ -40,7 +40,17 @@ AI 不只是聊天——它能直接读写你这部作品：查设定、写正�
 
 ## 下载与构建
 
-wink 还在早期，没有发布预编译包。从源码构建：
+**下载发行包**：在 [Releases](https://github.com/2132691342/wink/releases) 页面取对应平台的包，
+解压后运行 `wink` 即可。包里是可执行文件加许可证与说明，没有别的依赖。
+
+| 平台 | 取哪个包 |
+| --- | --- |
+| Windows | `wink-<版本>-x86_64-pc-windows-msvc.zip`，解压后双击 `wink.exe` |
+| macOS（Apple 芯片） | `wink-<版本>-aarch64-apple-darwin.tar.gz` |
+| macOS（Intel） | `wink-<版本>-x86_64-apple-darwin.tar.gz` |
+| Linux | `wink-<版本>-x86_64-unknown-linux-gnu.tar.gz` |
+
+从源码构建：
 
 ```bash
 git clone https://github.com/2132691342/wink.git
