@@ -89,7 +89,7 @@ fn an_unanswered_tool_call_is_dropped_with_its_result() {
     assert_eq!(past[0].message_content, "写一段");
 }
 
-/// 任务的标识跟它要动的东西走：会话、章节、全局。
+/// 任务的标识跟它要动的东西走；取消标志按任务记。
 #[test]
 fn job_tags_follow_their_target() {
     let chat = Job::Chat {
@@ -110,11 +110,8 @@ fn job_tags_follow_their_target() {
     };
     assert_eq!(action.tag(), JobTag::Chapter(5));
     assert_eq!(Job::Dream { model: 1 }.tag(), JobTag::Global);
-}
 
-/// 取消标志按任务记：发起时登记，取消或结束后清掉。
-#[test]
-fn cancel_flags_are_tracked_per_job() {
+    // 取消标志按任务记：发起时登记，取消或结束后清掉。
     let tag = JobTag::Session(9001);
     register_cancel(tag);
     assert!(is_running(tag));

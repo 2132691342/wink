@@ -51,7 +51,7 @@ fn a_work_is_created_updated_and_deleted_with_its_database() {
     assert!(store.open_work(work.id).is_err());
 }
 
-/// 书架的筛选：按状态、按集合。
+/// 书架的筛选：按状态、按集合；设置与应用状态是两套同构的键值表。
 #[test]
 fn works_are_filtered_by_status_and_collection() {
     let store = TempStore::new("filter");
@@ -85,6 +85,15 @@ fn works_are_filtered_by_status_and_collection() {
     assert!(store.works_filtered(None, Some(collection.id)).unwrap().is_empty());
     store.delete_collection(collection.id).unwrap();
     assert!(store.collections().unwrap().is_empty());
+
+    // 设置与应用状态是两套同构的键值表。
+    assert_eq!(store.setting("theme").unwrap(), None);
+    store.set_setting("theme", "ink").unwrap();
+    store.set_setting("theme", "paper").unwrap();
+    assert_eq!(store.setting("theme").unwrap().as_deref(), Some("paper"));
+    store.set_state("last_work", "7").unwrap();
+    assert_eq!(store.state("last_work").unwrap().as_deref(), Some("7"));
+    assert_eq!(store.state("missing").unwrap(), None);
 }
 
 /// 供应商 → 模型 → 用途槽位：一条链走通。
@@ -306,17 +315,4 @@ fn usage_is_summarized_by_feature() {
         .find(|(usage_feature, _, _)| *usage_feature == Feature::Chat)
         .unwrap();
     assert_eq!(chat.1, 2);
-}
-
-/// 设置与应用状态是两套同构的键值表。
-#[test]
-fn settings_and_state_are_keyed_strings() {
-    let store = TempStore::new("setting");
-    assert_eq!(store.setting("theme").unwrap(), None);
-    store.set_setting("theme", "ink").unwrap();
-    store.set_setting("theme", "paper").unwrap();
-    assert_eq!(store.setting("theme").unwrap().as_deref(), Some("paper"));
-    store.set_state("last_work", "7").unwrap();
-    assert_eq!(store.state("last_work").unwrap().as_deref(), Some("7"));
-    assert_eq!(store.state("missing").unwrap(), None);
 }

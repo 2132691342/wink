@@ -111,6 +111,75 @@ pub struct Wink {
     pub onboarding_model: wink_core::Id,
     /// 引导对话框是否打开。
     pub onboarding_open: bool,
+    /// 等用户确认的删除：说清楚删什么、删了会怎样。
+    pub confirm_delete: Option<DeleteRequest>,
+    /// 正在后台导入 TXT：导入按钮转圈。
+    pub importing: bool,
+}
+
+/// 一次待确认的删除。
+#[derive(Debug, Clone)]
+pub struct DeleteRequest {
+    /// 对话框标题，如「删除作品《剑与回响》？」。
+    pub confirm_title: String,
+    /// 说明删了会怎样。
+    pub confirm_description: String,
+    /// 确认后执行的动作。
+    pub confirm_action: DeleteAction,
+}
+
+/// 确认之后要删的东西。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteAction {
+    /// 删除作品。
+    Work(wink_core::Id),
+    /// 删除章节。
+    Chapter(wink_core::Id),
+    /// 删除人物。
+    Character(wink_core::Id),
+    /// 删除设定实体。
+    Entity(wink_core::Id),
+    /// 删除文档。
+    Document(wink_core::Id),
+    /// 删除待办。
+    Task(wink_core::Id),
+    /// 删除伏笔。
+    Foreshadowing(wink_core::Id),
+}
+
+impl DeleteAction {
+    /// 这个东西叫什么：用在确认框的标题里。
+    fn noun(self) -> &'static str {
+        match self {
+            DeleteAction::Work(_) => "作品",
+            DeleteAction::Chapter(_) => "章节",
+            DeleteAction::Character(_) => "人物",
+            DeleteAction::Entity(_) => "设定",
+            DeleteAction::Document(_) => "文档",
+            DeleteAction::Task(_) => "待办",
+            DeleteAction::Foreshadowing(_) => "伏笔",
+        }
+    }
+}
+
+impl DeleteRequest {
+    /// 按删除对象生成一个确认请求。`extra_note` 是补充说明，如「这一卷里还有 3 章」。
+    pub fn for_action(action: DeleteAction, extra_note: Option<String>) -> DeleteRequest {
+        let noun = action.noun();
+        let mut confirm_description = match action {
+            DeleteAction::Work(_) => "作品库文件会一起删掉，正文、人物、设定与历史版本都找不回来。".to_owned(),
+            _ => format!("删掉的{noun}不会再出现在列表里。"),
+        };
+        if let Some(note) = extra_note {
+            confirm_description.push('\n');
+            confirm_description.push_str(&note);
+        }
+        DeleteRequest {
+            confirm_title: format!("删除这个{noun}？"),
+            confirm_description,
+            confirm_action: action,
+        }
+    }
 }
 
 /// 顶栏上的一条提示。
@@ -161,6 +230,8 @@ impl Wink {
             onboarding_key: String::new(),
             onboarding_model: 0,
             onboarding_open: false,
+            confirm_delete: None,
+            importing: false,
         })
     }
 
@@ -223,6 +294,9 @@ impl Wink {
     fn apply(&mut self, result: JobResult) {
         match result {
             JobResult::Failed { job, error } => {
+                if job == crate::runner::JobTag::Files {
+                    self.importing = false;
+                }
                 if let Some(workspace) = &mut self.workspace {
                     workspace.on_job_failed(job, &error);
                 }
@@ -233,6 +307,36 @@ impl Wink {
             }
             JobResult::Models { provider, names, error } => {
                 settings::on_models(self, provider, names, error);
+            }
+            JobResult::Imported { summary } => {
+                self.importing = false;
+                let message = format!(
+                    "已导入《{}》：{} 卷 {} 章，{} 字",
+                    summary.title, summary.volumes, summary.chapters, summary.words
+                );
+                match self.open_work(summary.work) {
+                    Ok(()) => {
+                        self.library.reload(&self.store);
+                        self.notify(message, false);
+                    }
+                    Err(error) => self.notify(format!("导入成功但打不开：{error}"), true),
+                }
+            }
+            JobResult::SkillImported {
+                skill_name,
+                call_name,
+                replaced,
+            } => {
+                let verb = if replaced { "已覆盖安装" } else { "已安装" };
+                self.notify(format!("技能「{skill_name}」{verb}，调用名 {call_name}"), false);
+                if let Some(workspace) = &mut self.workspace {
+                    workspace.reload();
+                }
+            }
+            JobResult::Exported { note, error } => {
+                if let Some(workspace) = &mut self.workspace {
+                    workspace.export_note = Some((note, error));
+                }
             }
             other => {
                 if let Some(workspace) = &mut self.workspace {
@@ -299,6 +403,7 @@ impl Wink {
             ui.open_dialog("onboarding");
         }
         Self::approval_card(self, ui);
+        Self::delete_confirm(self, ui);
         if let Some(fatal) = self.fatal.clone() {
             ui.dialog("fatal").title("无法启动").children(|ui| {
                 ui.text(fatal);
@@ -306,6 +411,125 @@ impl Wink {
                     ui.quit();
                 }
             });
+        }
+    }
+
+    /// 删除前的二次确认：说清楚删的是什么、能不能找回。
+    ///
+    /// 数据层是软删除，所以删错了还有机会在库里捞回来，但界面上不提供撤销，
+    /// 这里就把话说在前面，别让人一键把整本书点没了。
+    fn delete_confirm(app: &mut Wink, ui: &mut Ui<'_>) {
+        let Some(request) = app.confirm_delete.clone() else {
+            return;
+        };
+        // alert_dialog 只在对话框已打开时才画得出来：第一次进来先把它打开。
+        if !ui.is_dialog_open("confirm-delete") {
+            ui.open_dialog("confirm-delete");
+        }
+        let confirmed = ui
+            .alert_dialog("confirm-delete", &request.confirm_title)
+            .description(&request.confirm_description)
+            .cancel("取消")
+            .confirm("删除")
+            .danger()
+            .confirmed();
+        if !confirmed {
+            // 取消、Esc、点外面都走这里：什么都不做。
+            if !ui.is_dialog_open("confirm-delete") {
+                app.confirm_delete = None;
+            }
+            return;
+        }
+        app.confirm_delete = None;
+        app.run_delete(request.confirm_action);
+    }
+
+    /// 执行一次已经确认过的删除。
+    fn run_delete(&mut self, action: DeleteAction) {
+        match action {
+            DeleteAction::Work(id) => match self.store.delete_work(id) {
+                Ok(()) => {
+                    self.library.reload(&self.store);
+                    self.notify("作品已删除", false);
+                }
+                Err(error) => self.notify(format!("删除失败：{error}"), true),
+            },
+            DeleteAction::Chapter(id) => {
+                let Some(workspace) = &mut self.workspace else { return };
+                match workspace.db.delete_chapter(id) {
+                    Ok(()) => {
+                        if workspace.current.as_ref().is_some_and(|c| c.id == id) {
+                            workspace.current = None;
+                            workspace.draft.clear();
+                        }
+                        workspace.reload();
+                        self.notify("章节已删除", false);
+                    }
+                    Err(error) => self.notify(format!("删除失败：{error}"), true),
+                }
+            }
+            DeleteAction::Character(id) => {
+                let Some(workspace) = &mut self.workspace else { return };
+                match workspace.db.delete_character(id) {
+                    Ok(()) => {
+                        if workspace.character == Some(id) {
+                            workspace.character = None;
+                        }
+                        workspace.reload();
+                        self.notify("人物已删除", false);
+                    }
+                    Err(error) => self.notify(format!("删除失败：{error}"), true),
+                }
+            }
+            DeleteAction::Entity(id) => {
+                let Some(workspace) = &mut self.workspace else { return };
+                match workspace.db.delete_entity(id) {
+                    Ok(()) => {
+                        if workspace.entity == Some(id) {
+                            workspace.entity = None;
+                        }
+                        workspace.reload();
+                        self.notify("设定已删除", false);
+                    }
+                    Err(error) => self.notify(format!("删除失败：{error}"), true),
+                }
+            }
+            DeleteAction::Document(id) => {
+                let Some(workspace) = &mut self.workspace else { return };
+                match workspace.db.delete_document(id) {
+                    Ok(()) => {
+                        if workspace.document == Some(id) {
+                            workspace.document = None;
+                        }
+                        workspace.reload();
+                        self.notify("文档已删除", false);
+                    }
+                    Err(error) => self.notify(format!("删除失败：{error}"), true),
+                }
+            }
+            DeleteAction::Task(id) => {
+                let Some(workspace) = &mut self.workspace else { return };
+                match workspace.db.delete_task(id) {
+                    Ok(()) => {
+                        workspace.reload();
+                        self.notify("待办已删除", false);
+                    }
+                    Err(error) => self.notify(format!("删除失败：{error}"), true),
+                }
+            }
+            DeleteAction::Foreshadowing(id) => {
+                let Some(workspace) = &mut self.workspace else { return };
+                match workspace.db.delete_foreshadowing(id) {
+                    Ok(()) => {
+                        if workspace.foreshadowing == Some(id) {
+                            workspace.foreshadowing = None;
+                        }
+                        workspace.reload();
+                        self.notify("伏笔已删除", false);
+                    }
+                    Err(error) => self.notify(format!("删除失败：{error}"), true),
+                }
+            }
         }
     }
 
@@ -414,9 +638,6 @@ impl App for Wink {
         if self.drain_jobs() {
             app.waker().wake();
         }
-        if let Some(workspace) = &mut self.workspace {
-            workspace.poll(&app.waker());
-        }
     }
 
     fn close_requested(&mut self, _window: Window) -> bool {
@@ -490,6 +711,8 @@ pub fn run() -> std::process::ExitCode {
                 onboarding_key: String::new(),
                 onboarding_model: 0,
                 onboarding_open: false,
+                confirm_delete: None,
+                importing: false,
             };
             (app, Some(()))
         }

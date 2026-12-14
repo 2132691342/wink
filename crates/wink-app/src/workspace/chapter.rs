@@ -98,6 +98,15 @@ fn chapter_tree(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         }
     });
 
+    // 一棵空树：告诉新手从哪开始，而不是留一片空白。
+    if workspace.chapters.is_empty() {
+        ui.column().w_fill().gap(6).px(4).py(12).children(|ui| {
+            ui.text("还没有章节").font_bold().text_sm();
+            ui.text("在上面写个标题，回车就建好第一章。").muted().text_sm();
+        });
+        return;
+    }
+
     for volume in &volumes {
         let open_now = workspace.expanded.contains(&volume.id);
         ui.key(volume.id, |ui| {
@@ -164,36 +173,48 @@ fn chapter_tree(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         chapter_row(ui, chapter, current, &mut open, &mut delete);
     }
     if let Some(title) = create {
-        let parent = volumes.last().map(|volume| volume.id);
-        let kind = if volumes.is_empty() {
-            ChapterKind::Volume
-        } else {
-            ChapterKind::Chapter
-        };
-        match workspace.db.create_chapter(parent, kind, &title, None) {
+        // 卷为空时先垫一个默认卷，再把手上的标题建成章：
+        // 新手输入「第一章」就该得到一章，而不是一个叫「第一章」的卷。
+        let mut parent = volumes.last().map(|volume| volume.id);
+        if parent.is_none() {
+            match workspace.db.create_chapter(None, ChapterKind::Volume, "正文", None) {
+                Ok(volume) => {
+                    workspace.expanded.insert(volume.id);
+                    parent = Some(volume.id);
+                }
+                Err(error) => {
+                    workspace.save_error = Some(format!("新建卷失败：{error}"));
+                    return;
+                }
+            }
+        }
+        match workspace.db.create_chapter(parent, ChapterKind::Chapter, &title, None) {
             Ok(chapter) => {
                 workspace.new_chapter.clear();
                 workspace.reload();
-                if chapter.chapter_kind == ChapterKind::Volume {
-                    workspace.expanded.insert(chapter.id);
-                } else {
-                    workspace.open_chapter(chapter.id);
-                }
+                workspace.open_chapter(chapter.id);
             }
-            Err(error) => eprintln!("wink: 新建章节失败：{error}"),
+            Err(error) => workspace.save_error = Some(format!("新建章节失败：{error}")),
         }
     }
     if let Some(id) = delete {
-        let _ = workspace.db.delete_chapter(id);
-        if current == Some(id) {
-            workspace.current = None;
-            workspace.draft.clear();
+        // 删卷会连带删掉卷内全部章节，删之前必须问一声。
+        let child_count = workspace.chapters.iter().filter(|c| c.parent_id == Some(id)).count();
+        let is_volume = workspace
+            .chapters
+            .iter()
+            .any(|c| c.id == id && c.chapter_kind == ChapterKind::Volume);
+        if is_volume && child_count > 0 {
+            workspace.pending_delete = Some(crate::DeleteAction::Chapter(id));
+            workspace.delete_note = Some(format!("这一卷里还有 {child_count} 章，会一起删掉。"));
+        } else {
+            workspace.pending_delete = Some(crate::DeleteAction::Chapter(id));
         }
-        workspace.reload();
     }
     if let Some(id) = open {
         if workspace.dirty() {
-            // 切换章节前保留未保存的正文。
+            // 切换章节前先把未保存的正文落盘，否则编辑器的草稿会被新章节覆盖。
+            workspace.want_save = true;
         }
         workspace.open_chapter(id);
     }

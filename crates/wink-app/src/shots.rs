@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cpui::{Context, Offscreen};
+use cpui::{Context, Offscreen, Theme};
 
 use wink_core::ai::{ModelCaps, Protocol, Slot};
 use wink_core::model::{ChapterKind, ChapterStatus, WorkStatus};
@@ -45,6 +45,10 @@ fn shots() -> Vec<Shot> {
                 let _ = app.open_work(1);
                 if let Some(workspace) = &mut app.workspace {
                     workspace.show_meta = true;
+                    // 打开最近一个会话，面板头部才会出现「新会话 / 历史」。
+                    if let Some(session) = workspace.sessions().first() {
+                        workspace.open_session(Some(session.id));
+                    }
                 }
             },
         },
@@ -95,6 +99,14 @@ fn shots() -> Vec<Shot> {
             },
         },
         Shot {
+            shot_name: "12-confirm-delete",
+            width: 1280.0,
+            height: 800.0,
+            setup: |app| {
+                app.confirm_delete = Some(crate::DeleteRequest::for_action(crate::DeleteAction::Work(1), None));
+            },
+        },
+        Shot {
             shot_name: "08-settings-providers",
             width: 1280.0,
             height: 800.0,
@@ -141,7 +153,12 @@ pub fn capture(out: &Path, dark: bool) -> Result<Vec<PathBuf>, String> {
     let mut app = Wink::open(root.clone()).map_err(|error| error.to_string())?;
     seed(&mut app)?;
     let (light, night) = Wink::themes();
-    let theme = if dark { night } else { light };
+    // 离屏渲染是紧循环，帧与帧之间几乎不耗时，过渡动画永远停在起点：
+    // 对话框只剩半透明残影。截图要的是终态，所以关掉过渡。
+    let theme = Theme {
+        motion: 0.0,
+        ..if dark { night } else { light }
+    };
     let mut written = Vec::new();
     for shot in shots() {
         (shot.setup)(&mut app);
@@ -334,6 +351,35 @@ fn seed(app: &mut Wink) -> Result<(), String> {
         db.set_task_status(task.id, status).map_err(map)?;
     }
     app.store.refresh_word_count(work.id).map_err(map)?;
+
+    // 两个会话：一个早先开的，一个正在聊，用来验证「历史会话」能回去。
+    let demo_message = |session: i64, role: &str, text: &str| wink_core::ai::Message {
+        id: 0,
+        session_id: session,
+        message_role: role.to_owned(),
+        message_kind: wink_core::ai::MessageKind::Text,
+        speaker_name: None,
+        message_content: text.to_owned(),
+        reasoning_content: None,
+        message_tool_calls: "[]".to_owned(),
+        tool_call_id: None,
+        token_usage: None,
+        model_id: None,
+        created_at: 0,
+    };
+    let older = db
+        .create_session("第三章的钩子够不够", wink_core::ai::SessionMode::Chat, None, None)
+        .map_err(map)?;
+    let _ = db.add_message(&demo_message(older.id, "user", "第三章的钩子够不够？"));
+    let _ = db.add_message(&demo_message(
+        older.id,
+        "assistant",
+        "钩子偏弱：赵无极出场时只说了话，没让他付出代价。",
+    ));
+    let current = db
+        .create_session("接着往下写", wink_core::ai::SessionMode::Chat, None, None)
+        .map_err(map)?;
+    let _ = db.add_message(&demo_message(current.id, "user", "接着第一章往下写一段。"));
 
     let provider = app
         .store

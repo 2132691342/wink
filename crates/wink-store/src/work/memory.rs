@@ -59,10 +59,19 @@ impl WorkDb {
             None => None,
         };
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO memories (memory_scope, memory_kind, memory_priority, memory_content, source_session_id, created_at, updated_at)
-             VALUES ('work', ?1, ?2, ?3, ?4, ?5, ?5)",
-            params![enum_text(&memory_kind), enum_text(&memory_priority), trimmed, source_session_id, now],
+            "INSERT INTO memories (memory_scope, memory_kind, memory_priority, memory_content,
+                                   source_session_id, created_at, created_by, updated_at, updated_by)
+             VALUES ('work', ?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6)",
+            params![
+                enum_text(&memory_kind),
+                enum_text(&memory_priority),
+                trimmed,
+                source_session_id,
+                now,
+                actor
+            ],
         )?;
         Ok(Some(self.connection.last_insert_rowid()))
     }

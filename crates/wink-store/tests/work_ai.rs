@@ -257,12 +257,8 @@ fn skills_install_upgrade_and_keep_history() {
     assert!(!revoked.is_enabled && revoked.is_revoked);
     db.delete_skill(installed.id).unwrap();
     assert!(db.skills().unwrap().is_empty());
-}
 
-/// 内置技能不能删，只能停用。
-#[test]
-fn builtin_skills_cannot_be_deleted() {
-    let db = TempWork::new("builtin");
+    // 内置技能不能删，只能停用。
     let mut builtin = sample_skill("builtin-one", "正文");
     builtin.is_builtin = true;
     let (installed, _) = db.install_skill(&builtin, true).unwrap();

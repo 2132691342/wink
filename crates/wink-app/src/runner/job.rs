@@ -6,7 +6,7 @@ use wink_core::Id;
 use wink_core::chat::{ChatMessage, ToolCall};
 use wink_store::{Paths, Store};
 
-use super::{Job, JobError, JobResultOf, ROOT, action, chat, chronicle, dream, extract_memory, fetch_models};
+use super::{Job, JobError, JobResultOf, ROOT, action, chat, chronicle, dream, extract_memory, fetch_models, files};
 
 /// 模型网关：按模型标识取供应商与协议。
 pub(super) fn gateway(store: &Store, model_id: Id) -> JobResultOf<wink_ai::Gateway> {
@@ -53,6 +53,10 @@ pub(super) fn execute(job: &Job, cancel: &AtomicBool) -> JobResultOf<()> {
         Job::ExtractMemory { work, session, model } => extract_memory(&store, *work, *session, *model, cancel),
         Job::Dream { model } => dream(&store, *model, cancel),
         Job::FetchModels { provider } => fetch_models(&store, *provider),
+        Job::ImportTxt { path } => files::import_txt(&store, path),
+        Job::ImportSkillGit { work, repo, subdir } => files::import_skill_git(&store, *work, repo, subdir),
+        Job::ImportSkillDir { work, path } => files::import_skill_dir(&store, *work, path),
+        Job::Export { work, path, options } => files::export(&store, *work, path, options),
     }
 }
 

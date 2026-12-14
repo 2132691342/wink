@@ -52,6 +52,37 @@ pub(super) fn ai_panel(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         workspace.open_session(None);
                     }
                 }
+                // 历史会话：开过的新会话都在这儿，随时能回去接着聊。
+                let sessions = workspace.sessions();
+                if !sessions.is_empty() {
+                    let (_, history) = crate::button::button_response(
+                        ui,
+                        "session-history",
+                        ButtonSpec::new("历史")
+                            .icon(IconName::History)
+                            .look(ButtonLook::Ghost)
+                            .icon_only()
+                            .tooltip("历史会话"),
+                    );
+                    ui.dropdown_menu(&history).children(|ui| {
+                        for session in sessions.iter().take(20) {
+                            let title = if session.session_title.trim().is_empty() {
+                                "未命名会话"
+                            } else {
+                                session.session_title.as_str()
+                            };
+                            let current = workspace.session == Some(session.id);
+                            let label = if current {
+                                format!("✓ {title}")
+                            } else {
+                                title.to_owned()
+                            };
+                            if ui.menu_item(label).clicked() && !current {
+                                workspace.open_session(Some(session.id));
+                            }
+                        }
+                    });
+                }
                 if busy
                     && button(
                         ui,

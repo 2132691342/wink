@@ -94,14 +94,17 @@ fn todo_row(workspace: &mut Workspace, task: &Task, ui: &mut Ui<'_>) {
                 ui.badge(task.task_source.label());
             }
             ui.spacer();
-            for next in TaskStatus::ALL {
-                if next == task.task_status {
-                    continue;
-                }
-                let label = format!("→ {}", next.label());
-                let spec = ButtonSpec::new(&label).look(ButtonLook::Ghost).size(ButtonSize::Small);
-                if button(ui, ("task-move", task.id, next.label()), spec) {
+            // 只给「下一步」和「退回」两个动作：一排箭头会让人以为要一路点下去。
+            if let Some((label, next)) = next_step(task.task_status) {
+                let spec = ButtonSpec::new(label).look(ButtonLook::Ghost).size(ButtonSize::Small);
+                if button(ui, ("task-next", task.id), spec) {
                     moved = Some(next);
+                }
+            }
+            if let Some((label, back)) = step_back(task.task_status) {
+                let spec = ButtonSpec::new(label).look(ButtonLook::Ghost).size(ButtonSize::Small);
+                if button(ui, ("task-back", task.id), spec) {
+                    moved = Some(back);
                 }
             }
             if button(
@@ -122,7 +125,24 @@ fn todo_row(workspace: &mut Workspace, task: &Task, ui: &mut Ui<'_>) {
         workspace.reload();
     }
     if removed {
-        let _ = workspace.db.delete_task(task.id);
-        workspace.reload();
+        workspace.pending_delete = Some(crate::DeleteAction::Task(task.id));
+    }
+}
+
+/// 往前推一步的动作名与目标状态：待办 → 开始，进行中 → 完成，已关闭没有下一步。
+fn next_step(status: TaskStatus) -> Option<(&'static str, TaskStatus)> {
+    match status {
+        TaskStatus::Todo => Some(("开始", TaskStatus::Doing)),
+        TaskStatus::Doing => Some(("完成", TaskStatus::Done)),
+        TaskStatus::Done => None,
+    }
+}
+
+/// 往后退一步的动作名与目标状态：进行中可以退回，已关闭可以重开。
+fn step_back(status: TaskStatus) -> Option<(&'static str, TaskStatus)> {
+    match status {
+        TaskStatus::Todo => None,
+        TaskStatus::Doing => Some(("退回", TaskStatus::Todo)),
+        TaskStatus::Done => Some(("重开", TaskStatus::Doing)),
     }
 }

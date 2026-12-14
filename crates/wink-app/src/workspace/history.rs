@@ -79,14 +79,26 @@ pub(super) fn history_dialog(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                 workspace.saved_content = restored.chapter_content.clone();
                 workspace.history_preview = None;
                 workspace.reload();
-                workspace.history_note = Some("已回滚到选中的版本".to_owned());
+                workspace.history_note = Some(("已回滚到选中的版本".to_owned(), false));
             }
-            Err(error) => workspace.history_note = Some(format!("回滚失败：{error}")),
+            Err(error) => workspace.history_note = Some((format!("回滚失败：{error}"), true)),
         }
         ui.close_dialog("history");
     }
     if let Some(note) = workspace.history_note.clone() {
-        ui.alert(&note).tone(cpui::Tone::Success);
+        let tone = if note.1 {
+            cpui::Tone::Danger
+        } else {
+            cpui::Tone::Success
+        };
+        ui.alert(&note.0).tone(tone);
+        if button(
+            ui,
+            "history-note-dismiss",
+            ButtonSpec::new("知道了").look(ButtonLook::Ghost),
+        ) {
+            workspace.history_note = None;
+        }
     }
 }
 

@@ -94,6 +94,13 @@ impl Library {
         }
     }
 
+    /// 清除搜索词与状态筛选，回到「全部作品」。
+    pub fn clear_filter(&mut self) {
+        self.filter = None;
+        self.status = None;
+        self.query.clear();
+    }
+
     /// 符合当前筛选条件的作品。
     pub fn visible(&self) -> Vec<&WorkEntry> {
         let query = self.query.trim().to_lowercase();
@@ -283,7 +290,9 @@ impl Library {
                         "work-import",
                         ButtonSpec::new("导入 TXT")
                             .look(ButtonLook::Outline)
-                            .icon(IconName::Upload),
+                            .icon(IconName::Upload)
+                            .loading(app.importing)
+                            .disabled(app.importing),
                     ) {
                         ui.show_file_dialog(
                             "import",
@@ -301,10 +310,24 @@ impl Library {
                 let visible: Vec<WorkEntry> = app.library.visible().into_iter().cloned().collect();
                 if visible.is_empty() {
                     let theme = ui.theme();
+                    // 有作品但筛掉了，和一本都没有是两回事：说错了用户会以为书丢了。
+                    let filtered = !app.library.works.is_empty();
                     ui.column().fill().center().gap(8).children(|ui| {
                         ui.icon(IconName::Bookmark).size(36).text_color(theme.muted_foreground);
-                        ui.heading("还没有作品");
-                        ui.text("点「新建作品」开始，或者导入一本 TXT。").muted();
+                        if filtered {
+                            ui.heading("没有符合条件的作品");
+                            ui.text("换个搜索词，或者把状态筛选改回「全部」。").muted();
+                            if button(
+                                ui,
+                                "library-clear-filter",
+                                ButtonSpec::new("清除筛选").look(ButtonLook::Outline),
+                            ) {
+                                app.library.clear_filter();
+                            }
+                        } else {
+                            ui.heading("还没有作品");
+                            ui.text("点「新建作品」开始，或者导入一本 TXT。").muted();
+                        }
                     });
                 } else {
                     let mut open = None;
@@ -385,12 +408,9 @@ impl Library {
                         ui.open_dialog("work");
                     }
                     if let Some(id) = delete {
-                        if let Err(error) = app.store.delete_work(id) {
-                            app.notify(format!("删除失败：{error}"), true);
-                        } else {
-                            app.library.reload(&app.store);
-                            app.notify("作品已删除", false);
-                        }
+                        // 删作品会连库文件一起删掉，先问一声。
+                        app.confirm_delete =
+                            Some(crate::DeleteRequest::for_action(crate::DeleteAction::Work(id), None));
                     }
                     if let Some(id) = open
                         && let Err(error) = app.open_work(id)
@@ -476,25 +496,13 @@ impl Library {
     }
 
     /// 导入 TXT：识别卷与章，导入为新作品。
+    ///
+    /// 大文件逐章建库要几秒，所以丢给后台线程；导入完成后由 `Wink::apply` 打开新作品。
     fn import_dialog(app: &mut Wink, ui: &mut Ui<'_>) {
         if let Some(paths) = ui.file_dialog_result("import").map(<[std::path::PathBuf]>::to_vec) {
             for path in paths {
-                match import_txt(&app.store, &path) {
-                    Ok(summary) => {
-                        let message = format!(
-                            "已导入《{}》：{} 卷 {} 章，{} 字",
-                            summary.title, summary.volumes, summary.chapters, summary.words
-                        );
-                        match app.open_work(summary.work) {
-                            Ok(()) => {
-                                app.notify(message, false);
-                                app.library.reload(&app.store);
-                            }
-                            Err(error) => app.notify(format!("打开失败：{error}"), true),
-                        }
-                    }
-                    Err(error) => app.notify(format!("导入失败：{error}"), true),
-                }
+                app.importing = true;
+                app.start(crate::runner::Job::ImportTxt { path });
             }
         }
     }
@@ -628,17 +636,6 @@ fn _assert(_: Align, _: Sizing) {}
 mod tests {
     use super::*;
 
-    /// 标题行的认法：行首是「第」加数字，行尾是卷、章、回这类词。
-    #[test]
-    fn headings_are_recognised_by_prefix_and_suffix() {
-        assert!(is_heading("第一章 下山", &["章"]));
-        assert!(is_heading("第十二回 夜雨", &["回"]));
-        assert!(is_heading("第一卷 少年游", &["卷", "部", "篇"]));
-        assert!(!is_heading("他走进了第一章里描述的地方", &["章"]));
-        assert!(!is_heading("序章", &["章"]));
-        assert!(!is_heading("第 3 年", &["章"]));
-    }
-
     /// 书架的筛选：按集合、状态与关键词筛。
     #[test]
     fn a_library_starts_empty_and_filters_by_status_and_query() {
@@ -686,8 +683,16 @@ mod tests {
         assert!(library.visible().is_empty());
     }
 
+    /// 标题行的认法：行首是「第」加数字，行尾是卷、章、回这类词；TXT 按卷章切开。
     #[test]
     fn a_txt_file_is_split_into_volumes_and_chapters() {
+        assert!(is_heading("第一章 下山", &["章"]));
+        assert!(is_heading("第十二回 夜雨", &["回"]));
+        assert!(is_heading("第一卷 少年游", &["卷", "部", "篇"]));
+        assert!(!is_heading("他走进了第一章里描述的地方", &["章"]));
+        assert!(!is_heading("序章", &["章"]));
+        assert!(!is_heading("第 3 年", &["章"]));
+
         let root = std::env::temp_dir().join(format!("wink-import-test-{}", std::process::id()));
         let store = wink_store::Store::open(wink_store::Paths::new(&root)).unwrap();
         let file = root.join("剑与回响.txt");

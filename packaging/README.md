@@ -15,7 +15,6 @@
 | `wink.wxs` | MSI 的定义：装到哪、装什么、开始菜单与桌面快捷方式、卸载怎么清 |
 | `wink.wxl` | 本地化：把 MSI 数据库的代码页设成 UTF-8，不然中文会变乱码 |
 | `verify-msi.ps1` | 装一次、跑一次、卸一次——确认这个包真能用 |
-| `make-icon.js` | 生成 `assets/wink.ico` 与 `assets/wink.png` |
 
 `assets/` 里的图标是程序自带的，`crates/wink/build.rs` 会在 Windows 上把它嵌进 exe，
 所以资源管理器和任务栏里显示的是同一个图标。

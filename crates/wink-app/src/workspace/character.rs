@@ -17,10 +17,14 @@ pub(super) fn character_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
             .look(ButtonLook::Outline)
             .icon(IconName::UserPlus)
             .fill_width(),
-    ) && let Ok(character) = workspace.db.create_character("新人物")
-    {
-        workspace.reload();
-        workspace.character = Some(character.id);
+    ) {
+        match workspace.db.create_character("新人物") {
+            Ok(character) => {
+                workspace.reload();
+                workspace.character = Some(character.id);
+            }
+            Err(error) => workspace.save_error = Some(format!("新建人物失败：{error}")),
+        }
     }
     let mut selected = workspace.character;
     let mut removed = None;
@@ -58,9 +62,7 @@ pub(super) fn character_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         });
     }
     if let Some(id) = removed {
-        let _ = workspace.db.delete_character(id);
-        workspace.character = None;
-        workspace.reload();
+        workspace.pending_delete = Some(crate::DeleteAction::Character(id));
     }
     workspace.character = selected;
 }

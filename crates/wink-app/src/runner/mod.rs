@@ -5,6 +5,7 @@
 mod action;
 mod chat;
 mod chronicle;
+mod files;
 mod job;
 mod memory;
 mod models;
@@ -129,6 +130,36 @@ pub enum Job {
         /// 供应商。
         provider: Id,
     },
+    /// 导入一个 TXT 文件为新作品。
+    ImportTxt {
+        /// 文件路径。
+        path: PathBuf,
+    },
+    /// 从 Git 仓库导入技能包。
+    ImportSkillGit {
+        /// 装进哪部作品。
+        work: Id,
+        /// 仓库地址。
+        repo: String,
+        /// 仓库里的子目录。
+        subdir: String,
+    },
+    /// 从本地目录导入技能包。
+    ImportSkillDir {
+        /// 装进哪部作品。
+        work: Id,
+        /// 目录路径。
+        path: PathBuf,
+    },
+    /// 把作品导出到文件。
+    Export {
+        /// 作品。
+        work: Id,
+        /// 目标文件。
+        path: PathBuf,
+        /// 导出选项。
+        options: wink_store::work::ExportOptions,
+    },
 }
 
 /// 一项后台任务的归属：用来把结果对回发起它的地方。
@@ -142,6 +173,8 @@ pub enum JobTag {
     Provider(Id),
     /// 全局（记忆整理）。
     Global,
+    /// 导入与导出这类本地文件工作。
+    Files,
 }
 
 /// 后台任务的结果。
@@ -239,6 +272,27 @@ pub enum JobResult {
         /// 错误信息。
         error: String,
     },
+    /// TXT 导入完成。
+    Imported {
+        /// 导入结果。
+        summary: crate::library::ImportSummary,
+    },
+    /// 技能包导入完成。
+    SkillImported {
+        /// 技能名。
+        skill_name: String,
+        /// 调用名。
+        call_name: String,
+        /// 是否覆盖了同名的技能。
+        replaced: bool,
+    },
+    /// 导出完成。
+    Exported {
+        /// 一句话说明。
+        note: String,
+        /// 是否是失败。
+        error: bool,
+    },
 }
 
 impl Job {
@@ -250,6 +304,9 @@ impl Job {
             Job::Dream { .. } => JobTag::Global,
             // 拉取模型列表在设置页上显示进度，不占用其他任务的取消标志。
             Job::FetchModels { provider } => JobTag::Provider(*provider),
+            Job::ImportTxt { .. } | Job::ImportSkillGit { .. } | Job::ImportSkillDir { .. } | Job::Export { .. } => {
+                JobTag::Files
+            }
         }
     }
 }

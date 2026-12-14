@@ -1,7 +1,7 @@
 //! 库结构与迁移。
 //!
 //! 这是最容易出事的地方：结构写错了，用户的书就没了。所以表清单、外键级联、
-//! 唯一约束和迁移的原子性都要钉死。
+//! 唯一约束和迁移的原子性整组钉死。
 
 use wink_store::migrate::{apply, current_version, integrity_check, migrate_global, migrate_work};
 use wink_store::schema::{GLOBAL_1, GLOBAL_V2, WORK_1, WORK_V2};
@@ -39,11 +39,11 @@ fn columns(connection: &rusqlite::Connection, table_name: &str) -> Vec<String> {
         .unwrap()
 }
 
-/// 两个库的建表脚本覆盖了各自需要的全部表。
+/// 两个库的建表脚本覆盖各自需要的全部表；第二版迁移给每张表补上审计与软删的列。
 #[test]
-fn both_schemas_create_every_table() {
+fn both_schemas_create_every_table_with_audit_columns() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    run(&connection, &[(1, GLOBAL_1)]);
+    run(&connection, &[(1, GLOBAL_1), (2, GLOBAL_V2)]);
     let global_tables = tables(&connection);
     for expected in [
         "works",
@@ -63,9 +63,25 @@ fn both_schemas_create_every_table() {
             "全局库缺少表 {expected}：{global_tables:?}"
         );
     }
+    for table_name in ["works", "collections", "providers", "models", "agents"] {
+        let found = columns(&connection, table_name);
+        for expected in [
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by",
+            "deleted_at",
+            "remark",
+        ] {
+            assert!(
+                found.iter().any(|column| column == expected),
+                "{table_name} 缺少 {expected}：{found:?}"
+            );
+        }
+    }
 
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    run(&connection, &[(1, WORK_1)]);
+    run(&connection, &[(1, WORK_1), (2, WORK_V2)]);
     let work_tables = tables(&connection);
     for expected in [
         "outline",
@@ -93,11 +109,38 @@ fn both_schemas_create_every_table() {
             "作品库缺少表 {expected}：{work_tables:?}"
         );
     }
+    for table_name in [
+        "chapters",
+        "characters",
+        "entities",
+        "relations",
+        "foreshadowings",
+        "documents",
+        "skills",
+        "memories",
+        "tasks",
+        "agent_rules",
+    ] {
+        let found = columns(&connection, table_name);
+        for expected in [
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by",
+            "deleted_at",
+            "remark",
+        ] {
+            assert!(
+                found.iter().any(|column| column == expected),
+                "{table_name} 缺少 {expected}：{found:?}"
+            );
+        }
+    }
 }
 
-/// 外键级联：删卷连带删子章与版本记录。
+/// 约束真的生效：删卷级联删子章与版本记录，作品内的调用名不能重复。
 #[test]
-fn deleting_a_chapter_cascades_to_its_children_and_revisions() {
+fn foreign_keys_cascade_and_call_names_stay_unique() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     connection.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
     run(&connection, &[(1, WORK_1)]);
@@ -126,83 +169,22 @@ fn deleting_a_chapter_cascades_to_its_children_and_revisions() {
     let revisions: i64 = connection
         .query_row("SELECT COUNT(*) FROM revisions", [], |r| r.get(0))
         .unwrap();
-    assert_eq!((chapters, revisions), (0, 0));
-}
+    assert_eq!((chapters, revisions), (0, 0), "删卷要连带删子章与版本");
 
-/// 唯一约束：一部作品里调用名不能重复。
-#[test]
-fn a_skill_call_name_is_unique_within_a_work() {
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
-    run(&connection, &[(1, WORK_1)]);
     let insert = "INSERT INTO skills (call_name, skill_name, created_at, updated_at) VALUES ('a', 'A', 0, 0)";
     connection.execute(insert, []).unwrap();
-    assert!(connection.execute(insert, []).is_err());
+    assert!(connection.execute(insert, []).is_err(), "调用名要唯一");
 }
 
-/// 第二版迁移给每张表补上审计与软删的列。
+/// 迁移的原子性与幂等：一条脚本失败整个事务回滚；跑过的序号不再跑，按序执行。
 #[test]
-fn the_second_migration_adds_the_audit_columns() {
+fn migrations_are_atomic_ordered_and_idempotent() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    run(&connection, &[(1, GLOBAL_1)]);
-    run(&connection, &[(2, GLOBAL_V2)]);
-    for table_name in ["works", "collections", "providers", "models", "agents"] {
-        let columns = columns(&connection, table_name);
-        for expected in [
-            "created_at",
-            "created_by",
-            "updated_at",
-            "updated_by",
-            "deleted_at",
-            "remark",
-        ] {
-            assert!(
-                columns.iter().any(|column| column == expected),
-                "{table_name} 缺少 {expected}：{columns:?}"
-            );
-        }
-    }
-
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
-    run(&connection, &[(1, WORK_1)]);
-    run(&connection, &[(2, WORK_V2)]);
-    for table_name in [
-        "chapters",
-        "characters",
-        "entities",
-        "relations",
-        "foreshadowings",
-        "documents",
-        "skills",
-        "memories",
-        "tasks",
-        "agent_rules",
-    ] {
-        let columns = columns(&connection, table_name);
-        for expected in [
-            "created_at",
-            "created_by",
-            "updated_at",
-            "updated_by",
-            "deleted_at",
-            "remark",
-        ] {
-            assert!(
-                columns.iter().any(|column| column == expected),
-                "{table_name} 缺少 {expected}：{columns:?}"
-            );
-        }
-    }
-}
-
-/// 迁移的原子性：一条脚本失败，整个事务回滚，库保持原样。
-#[test]
-fn a_failing_migration_leaves_the_database_untouched() {
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
-    let migrations = [
+    let failing = [
         (1, "CREATE TABLE a (id INTEGER);"),
         (2, "CREATE TABLE b (id INTEGER); SYNTAX ERROR"),
     ];
-    assert!(apply(&connection, &migrations).is_err());
+    assert!(apply(&connection, &failing).is_err());
     assert_eq!(current_version(&connection).unwrap(), 0);
     for table_name in ["a", "b"] {
         let exists: Option<String> = connection
@@ -212,18 +194,13 @@ fn a_failing_migration_leaves_the_database_untouched() {
             .ok();
         assert_eq!(exists, None, "表 {table_name} 不该留下");
     }
-}
 
-/// 迁移只跑一次，之后的脚本按序号依次执行。
-#[test]
-fn migrations_run_once_and_in_order() {
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
-    assert_eq!(current_version(&connection).unwrap(), 0);
     assert_eq!(migrate_global(&connection).unwrap(), 2);
     assert_eq!(current_version(&connection).unwrap(), 2);
-    assert_eq!(migrate_global(&connection).unwrap(), 0);
+    assert_eq!(migrate_global(&connection).unwrap(), 0, "跑过的不再跑");
     assert_eq!(integrity_check(&connection).unwrap(), "ok");
 
+    // 已有库补跑更大的序号，旧脚本重放也不出错。
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     apply(&connection, &[(1, "CREATE TABLE a (id INTEGER);")]).unwrap();
     apply(
@@ -238,11 +215,8 @@ fn migrations_run_once_and_in_order() {
         .execute("INSERT INTO a (id, work_title) VALUES (1, 'x')", [])
         .unwrap();
     assert_eq!(current_version(&connection).unwrap(), 2);
-}
 
-/// 全局库与作品库各记各的迁移序号，互不干扰。
-#[test]
-fn work_and_global_databases_migrate_independently() {
+    // 全局库与作品库各记各的序号，同一个文件里也不冲突。
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     migrate_global(&connection).unwrap();
     migrate_work(&connection).unwrap();

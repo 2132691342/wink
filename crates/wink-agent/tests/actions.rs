@@ -38,9 +38,9 @@ fn input() -> ActionInput {
     }
 }
 
-/// 每个动作有自己的名字与说明。
+/// 每个动作的系统提示都带共享规则和自己的指令；动作与强度的名字都能反查。
 #[test]
-fn action_labels_round_trip() {
+fn every_action_has_its_own_instructions_and_the_shared_rules() {
     for kind in [
         ActionKind::Expand,
         ActionKind::Polish,
@@ -59,11 +59,7 @@ fn action_labels_round_trip() {
         assert_eq!(Strength::from_label(strength.label()), Some(strength));
         assert!(!strength.guidance().is_empty());
     }
-}
 
-/// 每个动作的系统提示都带共享规则和自己的指令。
-#[test]
-fn every_action_has_its_own_instructions_and_the_shared_rules() {
     let mut prompts = Vec::new();
     for kind in [
         ActionKind::Expand,
@@ -115,7 +111,7 @@ fn the_user_message_frames_the_selection_with_its_context() {
     assert!(!message.contains("【选中】"));
 }
 
-/// 动作调一次模型并把结果返回。
+/// 动作调一次模型并把结果返回；没有选中文字时，续写之外的动作直接拒绝。
 #[test]
 fn an_action_calls_the_model_once_and_returns_its_text() {
     let model = saying("改好了。");
@@ -130,11 +126,8 @@ fn an_action_calls_the_model_once_and_returns_its_text() {
     )
     .unwrap();
     assert_eq!(text, "改好了。");
-}
 
-/// 没有选中文字时，续写之外的动作直接拒绝。
-#[test]
-fn an_action_without_a_selection_is_refused_unless_it_continues() {
+    // 没有选中文字：续写可以，别的动作拒绝。
     let mut empty = input();
     empty.selected_text = "   ".to_owned();
     let model = saying("改好了。");
@@ -180,16 +173,11 @@ fn the_scan_finds_each_kind_of_trace() {
     assert!(result.density() > 0);
 }
 
-/// 干净的文字扫不出痕迹。
+/// 扫描的边界：干净文字没有痕迹；长句只记一次；三段式要三个长度相近且共骨架的分句。
 #[test]
-fn a_clean_text_has_no_traces() {
-    let result = scan("他推开门，走进夜里。雨落在瓦片上，一声接一声。");
-    assert!(result.traces.is_empty(), "{:?}", result.traces);
-}
-
-/// 一句长句只记一次，不按标点拆开重复记。
-#[test]
-fn long_sentences_are_flagged_once_per_sentence() {
+fn the_scan_handles_clean_text_long_sentences_and_triads() {
+    let clean = scan("他推开门，走进夜里。雨落在瓦片上，一声接一声。");
+    assert!(clean.traces.is_empty(), "{:?}", clean.traces);
     let long = "这".repeat(80);
     let result = scan(&format!("{long}。"));
     let count = result
@@ -199,11 +187,8 @@ fn long_sentences_are_flagged_once_per_sentence() {
         .map(|(_, count)| count)
         .unwrap_or(0);
     assert_eq!(count, 1);
-}
 
-/// 三段式：恰好三个短分句，长度相近，而且三个分句共用同一个句式骨架字。
-#[test]
-fn triads_need_three_similar_parts() {
+    // 三段式：恰好三个短分句，长度相近，而且共用同一个句式骨架字。
     // 三个长度接近的分句，共用骨架字「很」。
     let triad = "他很冷，他很累，他很怕";
     let result = scan(triad);
@@ -244,7 +229,7 @@ fn triads_need_three_similar_parts() {
     );
 }
 
-/// 消痕：先扫描，再把命中的句子交给模型改写，最后再扫一次验收。
+/// 消痕：先扫描，再把命中的句子交给模型改写，最后再扫一次验收；干净文本只轻微顺句。
 #[test]
 fn humanize_passes_the_traces_and_the_strength_to_the_model() {
     let model = saying("他站了起来，走了出去。");
@@ -261,11 +246,8 @@ fn humanize_passes_the_traces_and_the_strength_to_the_model() {
     .unwrap();
     assert_eq!(result.humanized_text, "他站了起来，走了出去。");
     assert!(result.scan_before.traces.len() >= result.scan_after.traces.len());
-}
 
-/// 干净的文本只让模型轻微顺句。
-#[test]
-fn humanizing_clean_text_tells_the_model_to_go_light() {
+    // 干净的文本只让模型轻微顺句。
     let model = saying("他推开门，走进夜里。");
     let result = humanize(
         "他推开门，走进夜里。",

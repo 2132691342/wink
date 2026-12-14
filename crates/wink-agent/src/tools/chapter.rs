@@ -266,6 +266,8 @@ pub(crate) fn chapter_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
     if changed.is_empty() {
         return Err(ToolError::Invalid("没有要修改的字段".to_owned()));
     }
+    // AI 改的稿：审计字段记下来，用户在版本历史里能分清哪些不是自己写的。
+    chapter.updated_by = wink_core::Actor::Agent.label().to_owned();
     ctx.work.update_chapter(&chapter)?;
     let work_word_count = ctx.work.total_word_count()?;
     ctx.store.refresh_word_count(ctx.work.work_id())?;

@@ -30,9 +30,11 @@ impl WorkDb {
     /// 数据库错误。
     pub fn create_task(&self, task_title: &str, task_source: TaskSource) -> Result<Task> {
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO tasks (task_title, task_source, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
-            params![task_title.trim(), enum_text(&task_source), now],
+            "INSERT INTO tasks (task_title, task_source, created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?3, ?4)",
+            params![task_title.trim(), enum_text(&task_source), now, actor],
         )?;
         Ok(Task {
             id: self.connection.last_insert_rowid(),

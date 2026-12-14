@@ -119,6 +119,9 @@ ToolDef {
 `chapter_update` 改了正文就自动 `add_revision(ChangeSource::Ai)`。所以模型改过什么
 都能回滚，回滚本身也会再留一份快照——回滚也能再回滚。
 
+同时把 `updated_by` 记成 `agent`（见 [数据层](store.md#字段名与列名一一对应)），
+用户在版本历史里能分辨哪一版是 AI 写的。
+
 ## 权限与审批
 
 模型要动手之前，先决定是直接执行、询问还是拒绝。

@@ -43,7 +43,7 @@ fn conversation() -> Vec<ChatMessage> {
     ]
 }
 
-/// 提取：模型给出的记忆存进作品库。
+/// 提取：模型给出的记忆存进作品库；包在代码块里的数组也认，空数组不算错误。
 #[test]
 fn extraction_stores_what_the_model_returns() {
     let fixture = Fixture::new();
@@ -71,11 +71,8 @@ fn extraction_stores_what_the_model_returns() {
     assert_eq!(memories[0].memory_priority, MemoryPriority::Core);
     assert_eq!(memories[0].memory_content, "短句为主");
     assert_eq!(memories[1].memory_content, "主角叫林渊");
-}
 
-/// 模型把数组包在代码块里也认；空数组不算错误。
-#[test]
-fn extraction_accepts_a_fenced_array_and_an_empty_one() {
+    // 包在代码块里的数组也认。
     let fixture = Fixture::new();
     let model =
         saying("```json\n[{\"kind\":\"style\",\"priority\":\"core\",\"content\":\"短句为主\"}]\n```".to_owned());
@@ -91,6 +88,7 @@ fn extraction_accepts_a_fenced_array_and_an_empty_one() {
     .unwrap();
     assert_eq!(count, 1);
 
+    // 空数组不算错误。
     let fixture = Fixture::new();
     let model = saying("[]".to_owned());
     let count = extract(
@@ -125,7 +123,7 @@ fn malformed_extraction_changes_nothing() {
     assert!(fixture.db.memories().unwrap().is_empty());
 }
 
-/// 整理：模型给的每种操作都照做，并报出各类改动的条数。
+/// 整理：每种操作都照做并报出条数；空库时是空操作；结果不是约定格式就报错。
 #[test]
 fn dreaming_applies_every_kind_of_operation() {
     let fixture = Fixture::new();
@@ -212,21 +210,15 @@ fn dreaming_drops_the_whole_batch_when_one_operation_is_invalid() {
     let memories = fixture.db.memories().unwrap();
     assert_eq!(memories.len(), 1);
     assert_eq!(memories[0].memory_content, "短句为主");
-}
 
-/// 记忆库空的时候整理是空操作。
-#[test]
-fn dreaming_nothing_changes_nothing() {
+    // 记忆库空的时候整理是空操作。
     let fixture = Fixture::new();
     let model = saying(r#"[{"op":"add","memory":{"kind":"style","priority":"core","content":"x"}}]"#.to_owned());
     let report = dream(&fixture.db, &model, "test-model", &AtomicBool::new(false)).unwrap();
     assert_eq!(report, DreamReport::default());
     assert!(fixture.db.memories().unwrap().is_empty());
-}
 
-/// 模型给的整理结果不是约定格式：报错。
-#[test]
-fn malformed_dream_output_is_an_error() {
+    // 结果不是约定格式：报错，记忆不动。
     let fixture = Fixture::new();
     fixture
         .db

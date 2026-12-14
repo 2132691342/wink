@@ -1,5 +1,6 @@
 use crate::runner::{Job, JobResult, JobTag};
 use crate::workspace::history;
+use crate::workspace::state::AUTOSAVE_IDLE_MS;
 use crate::workspace::{Nav, Workspace};
 use wink_agent::actions::ActionKind;
 use wink_core::ai::{MessageKind, SessionMode};
@@ -43,6 +44,65 @@ fn a_new_workspace_opens_the_first_chapter() {
     assert!(!workspace.dirty());
     assert!(workspace.expanded.contains(&volume.id));
     assert_eq!(workspace.model, None);
+}
+
+#[test]
+fn autosave_waits_for_the_typing_to_settle() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let chapter = db.create_chapter(None, ChapterKind::Chapter, "开端", None).unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+
+    // 刚敲完：还不该写库，否则每敲一个字都要落一次盘。
+    workspace.draft = "第一段".to_owned();
+    workspace.note_edit();
+    assert!(!workspace.poll_autosave(), "刚改完不存");
+    assert_eq!(
+        workspace.db.chapter(chapter.id).unwrap().unwrap().chapter_content,
+        "",
+        "库里还是空的"
+    );
+
+    // 把改动时间往前推，模拟停手够久。
+    workspace.autosave_pending = Some(wink_core::now_ms() - AUTOSAVE_IDLE_MS - 1);
+    assert!(workspace.poll_autosave(), "停手够久就存");
+    assert_eq!(
+        workspace.db.chapter(chapter.id).unwrap().unwrap().chapter_content,
+        "第一段"
+    );
+    assert!(!workspace.dirty());
+    assert!(workspace.autosave_pending.is_none());
+    // 没有新改动时不会反复写。
+    assert!(!workspace.poll_autosave());
+}
+
+#[test]
+fn switching_chapters_saves_the_draft_first() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let volume = db.create_chapter(None, ChapterKind::Volume, "第一卷", None).unwrap();
+    let first = db
+        .create_chapter(Some(volume.id), ChapterKind::Chapter, "开端", None)
+        .unwrap();
+    let second = db
+        .create_chapter(Some(volume.id), ChapterKind::Chapter, "异变", None)
+        .unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+
+    // 在第一章写点东西但不点保存，然后直接切到第二章。
+    workspace.draft = "没保存的一段".to_owned();
+    assert!(workspace.dirty());
+    workspace.open_chapter(second.id);
+    assert_eq!(workspace.draft, "", "切过去看到的是第二章自己的正文");
+
+    // 第一章的改动必须已经落盘，否则这段稿子就凭空没了。
+    let saved = workspace.db.chapter(first.id).unwrap().unwrap();
+    assert_eq!(saved.chapter_content, "没保存的一段", "切章前自动保存");
+    assert_eq!(workspace.db.chapter(second.id).unwrap().unwrap().chapter_content, "");
 }
 
 #[test]
@@ -215,18 +275,15 @@ fn action_results_are_held_until_applied() {
     assert_eq!(action.trace_counts, Some((2, 0)));
 }
 
+/// 导航分区的名称与图标都有值；时间戳按本地日期显示，纪元之前也不乱。
 #[test]
-fn navigation_labels_and_icons_are_defined() {
+fn navigation_and_time_formatting_are_defined() {
     for nav in Nav::ALL {
         assert!(!nav.label().is_empty());
         let _ = nav.icon();
     }
     assert_eq!(Nav::ALL.len(), 8);
-}
 
-/// 时间戳按本地日期显示：纪元之前也不乱。
-#[test]
-fn times_are_formatted_as_local_dates() {
     assert_eq!(history::format_time(0), "1970-01-01 00:00");
     // 2026-01-02 03:04（UTC）。
     assert_eq!(history::format_time(1_767_323_040_000), "2026-01-02 03:04");

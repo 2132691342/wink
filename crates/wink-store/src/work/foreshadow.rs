@@ -38,9 +38,12 @@ impl WorkDb {
     /// 数据库错误。
     pub fn create_foreshadowing(&self, foreshadow_title: &str, foreshadow_setup: &str) -> Result<Foreshadowing> {
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO foreshadowings (foreshadow_title, foreshadow_setup, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
-            params![foreshadow_title.trim(), foreshadow_setup, now],
+            "INSERT INTO foreshadowings (foreshadow_title, foreshadow_setup,
+                                        created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?3, ?4)",
+            params![foreshadow_title.trim(), foreshadow_setup, now, actor],
         )?;
         let id = self.connection.last_insert_rowid();
         self.foreshadowing(id)?

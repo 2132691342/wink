@@ -32,18 +32,13 @@ fn rule(
     }
 }
 
-/// 没有规则时的默认：只读放行，写入与删除询问，联网也询问。
+/// 默认按效果分；范围越具体越优先：会话 > 作品 > 全局。
 #[test]
-fn defaults_follow_the_effect() {
+fn defaults_follow_the_effect_and_more_specific_scopes_win() {
     assert_eq!(default_permission(&def("chapter_get")), Permission::Allow);
     assert_eq!(default_permission(&def("chapter_update")), Permission::Ask);
     assert_eq!(default_permission(&def("chapter_delete")), Permission::Ask);
     assert_eq!(default_permission(&def("web_fetch")), Permission::Ask);
-}
-
-/// 范围越具体越优先：会话 > 作品 > 全局。
-#[test]
-fn a_more_specific_scope_wins() {
     let rules = [
         rule("chapter_update", "*", Permission::Allow, PermissionScope::Global, None),
         rule("chapter_update", "*", Permission::Deny, PermissionScope::Work, Some(7)),
@@ -110,7 +105,7 @@ fn the_most_specific_rule_wins() {
     assert_eq!(resolve(&rules, &def("chapter_get"), None, None), Permission::Allow);
 }
 
-/// 一样具体时取更严格的那条：拒绝 > 询问 > 放行。
+/// 一样具体时取更严格的那条：拒绝 > 询问 > 放行；别的工具的规则不管，「仅这一次」不参与匹配。
 #[test]
 fn equal_rules_take_the_stricter_permission() {
     let rules = [
@@ -124,11 +119,6 @@ fn equal_rules_take_the_stricter_permission() {
         ),
     ];
     assert_eq!(resolve(&rules, &def("chapter_update"), None, None), Permission::Deny);
-}
-
-/// 别的工具的规则不管；「仅这一次」不落库，也不参与匹配。
-#[test]
-fn rules_for_other_tools_and_once_scopes_are_ignored() {
     let rules = [
         rule("character_upsert", "*", Permission::Deny, PermissionScope::Global, None),
         rule("chapter_update", "*", Permission::Allow, PermissionScope::Once, None),
@@ -188,18 +178,14 @@ fn remember(
     wink_agent::permission::remember(store, decision, tool_name, work_id, session_id)
 }
 
-/// 命名空间是工具名里第一个下划线之前的那一段。
+/// 命名空间是工具名里第一个下划线之前的那一段；固定的应答者始终给同一个答复。
 #[test]
-fn namespaces_are_the_prefix_before_the_first_underscore() {
+fn namespaces_and_fixed_responders_behave() {
     assert_eq!(namespace("chapter_update"), "chapter");
     assert_eq!(namespace("story_state_add"), "story");
     assert_eq!(namespace("web_fetch"), "web");
     assert_eq!(namespace("nope"), "nope");
-}
 
-/// 固定的应答者始终给同一个答复。
-#[test]
-fn a_fixed_responder_always_answers_the_same() {
     let request = ApprovalRequest {
         call_id: "c1".to_owned(),
         tool_name: "chapter_update".to_owned(),

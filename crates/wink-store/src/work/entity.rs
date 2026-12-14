@@ -50,9 +50,11 @@ impl WorkDb {
     /// 数据库错误。
     pub fn create_entity(&self, entity_kind: EntityKind, entity_name: &str) -> Result<Entity> {
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO entities (entity_kind, entity_name, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
-            params![entity_kind.key(), entity_name.trim(), now],
+            "INSERT INTO entities (entity_kind, entity_name, created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?3, ?4)",
+            params![entity_kind.key(), entity_name.trim(), now, actor],
         )?;
         let id = self.connection.last_insert_rowid();
         self.entity(id)?

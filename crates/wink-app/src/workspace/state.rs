@@ -16,6 +16,9 @@ use wink_store::work::{ExportFormat, ExportOptions};
 
 use crate::runner::{Job, JobResult, JobTag};
 
+/// 自动保存的等待时长：正文停手这么久之后写一次库，边打字边写太费。
+pub const AUTOSAVE_IDLE_MS: i64 = 2000;
+
 /// 把会话消息里的角色换成存库用的文字。
 pub fn role_name(role: wink_core::chat::ChatRole) -> &'static str {
     match role {
@@ -118,8 +121,12 @@ pub struct Workspace {
     pub saved_content: String,
     /// 编辑器里正在输入的正文（受控值）。
     pub draft: String,
-    /// 最近一次自动保存的时间。
+    /// 最近一次保存成功的时间，Unix 毫秒。
     pub last_saved: i64,
+    /// 正文改了但还没到自动保存的时机：`Some(最后改动时间)`。
+    ///
+    /// 停手一小会儿才存，边打字边写库太费；见 [`Workspace::poll_autosave`]。
+    pub autosave_pending: Option<i64>,
     /// 全部人物。
     pub characters: Vec<Character>,
     /// 正在查看的人物。
@@ -194,14 +201,20 @@ pub struct Workspace {
     pub export_include_documents: bool,
     /// 导出是否包含全书大纲。
     pub export_include_story_outline: bool,
-    /// 最近一次导出的结果说明。
-    pub export_note: Option<String>,
+    /// 最近一次导出的结果说明；`error` 为真时说明是失败。
+    pub export_note: Option<(String, bool)>,
     /// 正在预览的版本。
     pub history_preview: Option<Id>,
-    /// 最近一次版本操作的结果说明。
-    pub history_note: Option<String>,
+    /// 最近一次版本操作的结果说明；`error` 为真时说明是失败。
+    pub history_note: Option<(String, bool)>,
     /// 新建待办时输入的标题。
     pub new_task: String,
+    /// 等用户确认的删除：由工作区转交给应用层弹确认框，确认后才真删。
+    pub pending_delete: Option<crate::DeleteAction>,
+    /// 删除确认框里的补充说明，如「这一卷里还有 3 章」。
+    pub delete_note: Option<String>,
+    /// 自动保存失败的原因，显示一次后清空。
+    pub save_error: Option<String>,
 }
 
 impl Workspace {
@@ -220,6 +233,7 @@ impl Workspace {
             saved_content: String::new(),
             draft: String::new(),
             last_saved: 0,
+            autosave_pending: None,
             characters: Vec::new(),
             character: None,
             entities: Vec::new(),
@@ -261,6 +275,9 @@ impl Workspace {
             history_preview: None,
             history_note: None,
             new_task: String::new(),
+            pending_delete: None,
+            delete_note: None,
+            save_error: None,
         };
         workspace.model = store.resolve_slot(wink_core::ai::Slot::Chat)?.map(|model| model.id);
         workspace.reload();
@@ -303,8 +320,9 @@ impl Workspace {
         }
     }
 
-    /// 打开一章。
+    /// 打开一章。切换前先把未保存的正文落盘，避免草稿被覆盖。
     pub fn open_chapter(&mut self, id: Id) {
+        self.save_before_switch();
         let Some(chapter) = self.chapters.iter().find(|chapter| chapter.id == id).cloned() else {
             return;
         };
@@ -313,6 +331,37 @@ impl Workspace {
         self.current = Some(chapter);
         self.nav = Nav::Chapters;
         self.action_result = None;
+    }
+
+    /// 离开当前章节前把改动写回去。
+    ///
+    /// 只在真的脏了时才写；失败留一条提示，因为此时草稿马上就要被别的章节覆盖，
+    /// 不提醒的话用户会以为存进去了。
+    pub fn save_before_switch(&mut self) {
+        if !self.dirty() {
+            return;
+        }
+        let Some(chapter) = &mut self.current else { return };
+        if !chapter.chapter_content.is_empty() {
+            let _ = self.db.add_revision(
+                chapter.id,
+                &chapter.chapter_title,
+                &chapter.chapter_content,
+                wink_core::model::ChangeSource::Manual,
+            );
+        }
+        chapter.chapter_content = self.draft.clone();
+        chapter.updated_by = wink_core::Actor::User.label().to_owned();
+        match self.db.update_chapter(chapter) {
+            Ok(()) => {
+                self.saved_content = self.draft.clone();
+                self.last_saved = now_ms();
+                self.chapters = self.db.chapters().unwrap_or_default();
+            }
+            Err(error) => {
+                self.save_error = Some(format!("自动保存失败：{error}"));
+            }
+        }
     }
 
     /// 当前章节是否有未保存的修改。
@@ -324,9 +373,22 @@ impl Workspace {
 
     /// 把编辑器里的正文写回当前章节（内容没变时不写）。返回是否写了。
     pub fn save_chapter(&mut self, store: &wink_store::Store) -> bool {
-        let Some(chapter) = &mut self.current else { return false };
+        let saved = self.save_chapter_inner().unwrap_or(false);
+        if saved {
+            let _ = store.refresh_word_count(self.work.id);
+        }
+        saved
+    }
+
+    /// 保存正文的主体：留快照、写章节、刷新字数。
+    ///
+    /// 返回是否有改动被写下；写库失败时把错误抛出去，由调用方决定怎么说。
+    fn save_chapter_inner(&mut self) -> Result<bool, wink_store::Error> {
+        let Some(chapter) = &mut self.current else {
+            return Ok(false);
+        };
         if chapter.chapter_content == self.draft {
-            return false;
+            return Ok(false);
         }
         if !chapter.chapter_content.is_empty() {
             let _ = self.db.add_revision(
@@ -337,19 +399,17 @@ impl Workspace {
             );
         }
         chapter.chapter_content = self.draft.clone();
-        if self.db.update_chapter(chapter).is_err() {
-            return false;
-        }
-        let words = self.db.total_word_count().unwrap_or(0);
-        let _ = store.refresh_word_count(self.work.id);
-        self.work.word_count = words;
+        chapter.updated_by = wink_core::Actor::User.label().to_owned();
+        self.db.update_chapter(chapter)?;
+        let id = chapter.id;
+        self.work.word_count = self.db.total_word_count().unwrap_or(0);
         self.saved_content = self.draft.clone();
         self.last_saved = now_ms();
-        if let Some(fresh) = self.db.chapter(chapter.id).ok().flatten() {
+        if let Some(fresh) = self.db.chapter(id).ok().flatten() {
             self.current = Some(fresh);
         }
         self.chapters = self.db.chapters().unwrap_or_default();
-        true
+        Ok(true)
     }
 
     /// 切换会话。
@@ -361,6 +421,13 @@ impl Workspace {
         self.messages = id
             .map(|id| self.db.messages(id).unwrap_or_default())
             .unwrap_or_default();
+    }
+
+    /// 这个作品的会话列表，最近活跃的在前。
+    ///
+    /// 读库失败时给空列表：会话只是历史，坏了不该让整个面板打不开。
+    pub fn sessions(&self) -> Vec<wink_core::ai::Session> {
+        self.db.sessions().unwrap_or_default()
     }
 
     /// 发起一轮对话：先存用户的消息，再交给后台线程。
@@ -436,6 +503,8 @@ impl Workspace {
     /// 应用后台任务的结果。
     pub fn on_job_result(&mut self, result: JobResult) {
         match result {
+            // 导入与导出由应用层处理：它们不属于某个工作区。
+            JobResult::Imported { .. } | JobResult::SkillImported { .. } | JobResult::Exported { .. } => {}
             JobResult::Delta { text, reasoning, .. } => {
                 self.streaming.push_str(&text);
                 self.reasoning.push_str(&reasoning);
@@ -516,34 +585,56 @@ impl Workspace {
                 self.reasoning.clear();
                 self.steps.clear();
             }
-            JobTag::Chapter(_) | JobTag::Provider(_) | JobTag::Global => {}
+            JobTag::Chapter(_) | JobTag::Provider(_) | JobTag::Global | JobTag::Files => {}
         }
     }
 
-    /// 轮询：界面空闲时的定时工作（自动保存）。
-    pub fn poll(&mut self, _waker: &cpui::Waker) {}
+    /// 正文改动之后调用：记下时间，等停手够久了再自动保存。
+    pub fn note_edit(&mut self) {
+        self.autosave_pending = Some(now_ms());
+    }
 
-    /// 按当前的导出选项把作品写到 `path`，返回一句话说明。
-    pub fn write_export(&self, path: &std::path::Path) -> Option<String> {
-        let options = ExportOptions {
-            export_format: self.export_format,
-            number_style: self.export_number_style,
-            heading_align: self.export_heading_align,
-            include_body: self.export_include_body,
-            include_outline: self.export_include_outline,
-            include_documents: self.export_include_documents,
-            include_story_outline: self.export_include_story_outline,
+    /// 自动保存：正文停手 [`AUTOSAVE_IDLE_MS`] 之后写一次库。
+    ///
+    /// 返回这一帧是否真的存了。由界面每帧调用；界面层负责把失败原因弹出来。
+    pub fn poll_autosave(&mut self) -> bool {
+        let Some(changed_at) = self.autosave_pending else {
+            return false;
         };
-        let result = self.db.export(&options).ok()?;
-        match std::fs::write(path, &result.export_text) {
-            Ok(()) => Some(format!(
-                "已导出 {} 章、{} 字到 {}",
-                result.chapter_count,
-                result.word_count,
-                path.display()
-            )),
-            Err(error) => Some(format!("写入失败：{error}")),
+        if !self.dirty() {
+            // 又改回原样了，不用存。
+            self.autosave_pending = None;
+            return false;
         }
+        if now_ms() - changed_at < AUTOSAVE_IDLE_MS {
+            return false;
+        }
+        self.autosave_pending = None;
+        match self.save_chapter_inner() {
+            Ok(true) => true,
+            Ok(false) => false,
+            Err(error) => {
+                self.save_error = Some(format!("自动保存失败：{error}"));
+                false
+            }
+        }
+    }
+
+    /// 按当前的导出选项组一个后台导出任务。
+    pub fn export_job(&self, path: std::path::PathBuf) -> Option<Job> {
+        Some(Job::Export {
+            work: self.work.id,
+            path,
+            options: ExportOptions {
+                export_format: self.export_format,
+                number_style: self.export_number_style,
+                heading_align: self.export_heading_align,
+                include_body: self.export_include_body,
+                include_outline: self.export_include_outline,
+                include_documents: self.export_include_documents,
+                include_story_outline: self.export_include_story_outline,
+            },
+        })
     }
 
     /// 是否有任务在跑。

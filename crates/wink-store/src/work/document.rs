@@ -31,10 +31,12 @@ impl WorkDb {
             |row| row.get(0),
         )?;
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO documents (parent_id, sort_order, is_folder, document_title, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            params![parent_id, order, is_folder, document_title.trim(), now],
+            "INSERT INTO documents (parent_id, sort_order, is_folder, document_title,
+                                   created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6)",
+            params![parent_id, order, is_folder, document_title.trim(), now, actor],
         )?;
         let id = self.connection.last_insert_rowid();
         let mut statement = self.connection.prepare("SELECT * FROM documents WHERE id = ?1")?;

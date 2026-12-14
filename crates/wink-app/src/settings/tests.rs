@@ -3,16 +3,13 @@
 use crate::settings::providers::{guess_caps, mask};
 use crate::settings::{Section, Settings};
 
-/// 密钥只露出头尾。
+/// 设置页的三条约定：密钥只露头尾、模型能力按名字推断、每个分区都有标签与图标。
 #[test]
-fn keys_are_masked_to_head_and_tail() {
+fn settings_conventions_hold() {
     assert_eq!(mask("sk-1234567890abcdef"), "sk-1••••cdef");
     assert_eq!(mask("short"), "••••");
     assert_eq!(mask(""), "••••");
-}
 
-#[test]
-fn capabilities_are_guessed_from_the_model_name() {
     let chat = guess_caps("deepseek-chat");
     assert!(chat.supports_tools && chat.supports_streaming && !chat.supports_vision && !chat.supports_reasoning);
     assert!(guess_caps("deepseek-reasoner").supports_reasoning);
@@ -20,10 +17,7 @@ fn capabilities_are_guessed_from_the_model_name() {
     assert!(guess_caps("gemini-2.5-pro").supports_vision);
     let embedding = guess_caps("text-embedding-3-small");
     assert!(!embedding.supports_tools && !embedding.supports_streaming);
-}
 
-#[test]
-fn every_section_has_a_label_and_an_icon() {
     for section in Section::ALL {
         assert!(!section.label().is_empty());
         let _ = section.icon();
@@ -31,6 +25,7 @@ fn every_section_has_a_label_and_an_icon() {
     assert_eq!(Section::ALL.len(), 7);
 }
 
+/// 全新的库读出来是空的默认值，槽位齐备。
 #[test]
 fn settings_load_from_a_fresh_store() {
     let store =

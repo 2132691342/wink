@@ -51,10 +51,19 @@ impl WorkDb {
             )?,
         };
         let now = now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO chapters (parent_id, sort_order, chapter_kind, chapter_title, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            params![parent_id, order, enum_text(&chapter_kind), chapter_title.trim(), now],
+            "INSERT INTO chapters (parent_id, sort_order, chapter_kind, chapter_title,
+                                   created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6)",
+            params![
+                parent_id,
+                order,
+                enum_text(&chapter_kind),
+                chapter_title.trim(),
+                now,
+                actor
+            ],
         )?;
         let id = self.connection.last_insert_rowid();
         self.chapter(id)?

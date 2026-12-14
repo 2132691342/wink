@@ -23,10 +23,14 @@ pub(super) fn entity_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
             .look(ButtonLook::Outline)
             .icon(IconName::Plus)
             .fill_width(),
-    ) && let Ok(entity) = workspace.db.create_entity(workspace.entity_kind, "新设定")
-    {
-        workspace.reload();
-        workspace.entity = Some(entity.id);
+    ) {
+        match workspace.db.create_entity(workspace.entity_kind, "新设定") {
+            Ok(entity) => {
+                workspace.reload();
+                workspace.entity = Some(entity.id);
+            }
+            Err(error) => workspace.save_error = Some(format!("新建设定失败：{error}")),
+        }
     }
     let mut selected = workspace.entity;
     let mut removed = None;
@@ -68,9 +72,7 @@ pub(super) fn entity_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         });
     }
     if let Some(id) = removed {
-        let _ = workspace.db.delete_entity(id);
-        workspace.entity = None;
-        workspace.reload();
+        workspace.pending_delete = Some(crate::DeleteAction::Entity(id));
     }
     workspace.entity = selected;
 }

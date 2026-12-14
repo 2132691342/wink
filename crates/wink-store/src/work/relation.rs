@@ -44,16 +44,19 @@ impl WorkDb {
     /// 数据库错误。
     pub fn create_relation(&self, source: EntityRef, target: EntityRef, relation_name: &str) -> Result<Relation> {
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO relations (source_kind, source_id, target_kind, target_id, relation_name, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            "INSERT INTO relations (source_kind, source_id, target_kind, target_id, relation_name,
+                                    created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?7)",
             params![
                 source.entity_kind.key(),
                 source.entity_id,
                 target.entity_kind.key(),
                 target.entity_id,
                 relation_name.trim(),
-                now
+                now,
+                actor
             ],
         )?;
         let id = self.connection.last_insert_rowid();

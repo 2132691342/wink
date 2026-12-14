@@ -65,7 +65,7 @@ fn request() -> ChatRequest {
     ChatRequest::new("test-model", vec![ChatMessage::user("写一段")])
 }
 
-/// 配置不完整时，一个请求都不该发出去。
+/// 配置不完整时一个请求都不该发出去；基址里带了端点也能用；错误读起来是一句人话。
 #[test]
 fn configuration_is_validated_before_any_request() {
     let client = Client::new();
@@ -84,6 +84,28 @@ fn configuration_is_validated_before_any_request() {
         Endpoint::new(Protocol::OpenAi, "https://api.openai.com/v1", "k")
             .validate()
             .is_ok()
+    );
+
+    // 基址里的端点会被剥掉，用户填什么都能用。
+    use wink_ai::{has_endpoint, strip_endpoint};
+    assert!(has_endpoint("https://api.openai.com/v1/chat/completions"));
+    assert!(!has_endpoint("https://api.openai.com/v1"));
+    assert_eq!(
+        strip_endpoint("https://api.openai.com/v1/chat/completions"),
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(strip_endpoint("https://api.openai.com/v1"), "https://api.openai.com/v1");
+
+    // 错误读起来是一句人话。
+    assert_eq!(Error::Cancelled.to_string(), "已取消");
+    assert!(Error::Config("地址为空".to_owned()).to_string().contains("地址为空"));
+    assert!(
+        Error::Status {
+            status: 500,
+            body: "boom".to_owned()
+        }
+        .to_string()
+        .contains("500")
     );
 }
 
@@ -294,34 +316,6 @@ fn the_collector_accumulates_every_kind_of_event() {
         }
     );
     assert_eq!(seen.len(), 5);
-}
-
-/// 基址里的端点会被剥掉，用户填什么都能用。
-#[test]
-fn base_urls_with_endpoints_are_handled() {
-    use wink_ai::{has_endpoint, strip_endpoint};
-    assert!(has_endpoint("https://api.openai.com/v1/chat/completions"));
-    assert!(!has_endpoint("https://api.openai.com/v1"));
-    assert_eq!(
-        strip_endpoint("https://api.openai.com/v1/chat/completions"),
-        "https://api.openai.com/v1"
-    );
-    assert_eq!(strip_endpoint("https://api.openai.com/v1"), "https://api.openai.com/v1");
-}
-
-/// 错误读起来是一句人话。
-#[test]
-fn errors_read_as_sentences() {
-    assert_eq!(Error::Cancelled.to_string(), "已取消");
-    assert!(Error::Config("地址为空".to_owned()).to_string().contains("地址为空"));
-    assert!(
-        Error::Status {
-            status: 500,
-            body: "boom".to_owned()
-        }
-        .to_string()
-        .contains("500")
-    );
 }
 
 /// 一次成功的调用产出的结果形状。

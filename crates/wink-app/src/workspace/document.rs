@@ -15,10 +15,14 @@ pub(super) fn document_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
             .look(ButtonLook::Outline)
             .icon(IconName::FilePlus)
             .fill_width(),
-    ) && let Ok(document) = workspace.db.create_document(None, false, "新文档")
-    {
-        workspace.reload();
-        workspace.document = Some(document.id);
+    ) {
+        match workspace.db.create_document(None, false, "新文档") {
+            Ok(document) => {
+                workspace.reload();
+                workspace.document = Some(document.id);
+            }
+            Err(error) => workspace.save_error = Some(format!("新建文档失败：{error}")),
+        }
     }
     let mut selected = workspace.document;
     let mut removed = None;
@@ -61,7 +65,7 @@ pub(super) fn document_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         });
     }
     if let Some(id) = removed {
-        let _ = workspace.db.delete_document(id);
+        workspace.pending_delete = Some(crate::DeleteAction::Document(id));
         workspace.document = None;
         workspace.reload();
     }

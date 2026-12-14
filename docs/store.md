@@ -65,6 +65,19 @@ created_at / created_by / updated_at / updated_by / deleted_at / remark
 
 `Audit::read(row)` 一次性读出后四个，所以每张表的 `read_*` 函数不会漏字段。
 
+`created_by` / `updated_by` 记的是**改动来源**，不是用户账号——wink 没有登录。
+取值来自 `wink_core::Actor`：
+
+| 值 | 含义 |
+| --- | --- |
+| `user` | 用户手动操作 |
+| `agent` | AI 智能体写入 |
+| `import` | 从外部导入 |
+| `rollback` | 从历史版本恢复 |
+
+新建与手动保存写 `user`，AI 通过工具改稿写 `agent`，回滚写 `rollback`。
+这一列的意义在于：AI 改过的章节，用户在版本历史里能一眼分辨出来。
+
 `updated_at` 由存储层强制写成当前时间，调用方传的值不算数——时间戳只有一个来源。
 
 ## 软删除与硬删除

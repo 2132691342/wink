@@ -37,9 +37,11 @@ impl WorkDb {
     /// 数据库错误。
     pub fn create_character(&self, character_name: &str) -> Result<Character> {
         let now = now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO characters (character_name, created_at, updated_at) VALUES (?1, ?2, ?2)",
-            params![character_name.trim(), now],
+            "INSERT INTO characters (character_name, created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?2, ?3)",
+            params![character_name.trim(), now, actor],
         )?;
         let id = self.connection.last_insert_rowid();
         self.character(id)?

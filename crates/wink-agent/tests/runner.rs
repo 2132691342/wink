@@ -113,7 +113,7 @@ fn a_read_tool_runs_without_asking_and_its_result_goes_back_to_the_model() {
     );
 }
 
-/// 写工具先问后做：用户拒绝就什么都不改。
+/// 权限三态之一：写工具先问后做，用户拒绝就什么都不改。
 #[test]
 fn a_write_tool_asks_first_and_is_refused_when_denied() {
     let fixture = Fixture::new();
@@ -142,7 +142,7 @@ fn a_write_tool_asks_first_and_is_refused_when_denied() {
     assert!(events.iter().any(|event| matches!(event, RunEvent::ToolDenied { .. })));
 }
 
-/// 同意之后工具执行，作品库里真的改了，选择也记到会话里。
+/// 权限三态之二：同意之后工具执行，作品库里真的改了，选择也记到会话里。
 #[test]
 fn an_approved_write_runs_and_the_choice_is_remembered_for_the_session() {
     let fixture = Fixture::new();
@@ -164,7 +164,7 @@ fn an_approved_write_runs_and_the_choice_is_remembered_for_the_session() {
     assert_eq!(rules[0].permission_scope_id, Some(1));
 }
 
-/// 规则直接拒绝时连审批都不发。
+/// 权限三态之三：规则直接拒绝时连审批都不发。
 #[test]
 fn a_deny_rule_skips_the_approval_entirely() {
     let fixture = Fixture::new();

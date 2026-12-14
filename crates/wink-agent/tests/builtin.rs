@@ -10,7 +10,7 @@ use wink_agent::builtin;
 use wink_agent::builtin::{install_skills, skill_from, skills};
 use wink_core::skill::{is_valid_call_name, parse};
 
-/// 每个人格有自己的标识与提示词。
+/// 内置人格与提示片段自洽：人格标识唯一、提示词非空；片段按固定顺序。
 #[test]
 fn personas_have_unique_slugs_and_non_empty_prompts() {
     let personas = builtin::personas();
@@ -24,11 +24,8 @@ fn personas_have_unique_slugs_and_non_empty_prompts() {
         assert!(!persona.persona_description.is_empty());
         assert!(!persona.persona_prompt.is_empty());
     }
-}
 
-/// 共享提示片段按固定顺序：核心规则、正文质量基线、写作手艺。
-#[test]
-fn fragments_are_in_the_documented_order() {
+    // 片段按固定顺序：核心规则、正文质量基线、写作手艺。
     let fragments = builtin::fragments();
     assert_eq!(fragments.len(), 3);
     assert!(fragments[0].starts_with("# 核心规则"));
@@ -53,7 +50,7 @@ fn install_agents_runs_once() {
     assert!(agents.iter().all(|agent| agent.is_builtin));
 }
 
-/// 每个内置技能包都能解析，调用名合法。
+/// 每个内置技能包都能解析、调用名合法，并且能变成可安装的技能。
 #[test]
 fn every_builtin_skill_parses_and_has_a_valid_call_name() {
     for def in skills() {
@@ -64,6 +61,13 @@ fn every_builtin_skill_parses_and_has_a_valid_call_name() {
         // 工具名要用调用名，所以不能有下划线以外的怪字符。
         assert!(!call_name.contains(' '), "{call_name}");
     }
+
+    // 能解析成可安装的技能。
+    let def = skills().first().unwrap();
+    let skill = skill_from(def).unwrap();
+    assert!(is_valid_call_name(&skill.call_name));
+    assert!(skill.is_builtin);
+    assert_eq!(skill.skill_references.len(), def.references.len());
 }
 
 /// 安装内置技能到作品库：不覆盖用户已经改过的版本。
@@ -82,14 +86,4 @@ fn install_skills_fills_the_work_database_and_keeps_user_edits() {
     assert_eq!(install_skills(&fixture.db).unwrap(), 0);
     let back = fixture.db.skill(installed.id).unwrap().unwrap();
     assert_eq!(back.skill_body, "我自己写的");
-}
-
-/// 内置技能能解析成可安装的技能。
-#[test]
-fn a_builtin_skill_becomes_an_installable_skill() {
-    let def = skills().first().unwrap();
-    let skill = skill_from(def).unwrap();
-    assert!(is_valid_call_name(&skill.call_name));
-    assert!(skill.is_builtin);
-    assert_eq!(skill.skill_references.len(), def.references.len());
 }

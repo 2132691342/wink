@@ -90,19 +90,14 @@ fn memory(priority: MemoryPriority, content: &str) -> Memory {
     }
 }
 
-/// 空的作品库也要给得出提示：共享片段与事实仲裁永远在。
-#[test]
-fn an_empty_workspace_still_yields_fragments_and_arbitration() {
-    let fixture = Fixture::new();
-    let prompt = assemble(None, None, Some(&fixture.db), &PromptOptions::default()).unwrap();
-    assert!(prompt.contains("# 核心规则"));
-    assert!(prompt.contains("# 事实仲裁"));
-}
-
-/// 人格排在最前，各段之间空行分隔。
+/// 空的作品库也要给得出提示；人格排在最前，各段之间空行分隔。
 #[test]
 fn the_persona_comes_first_and_sections_are_separated_by_blank_lines() {
     let fixture = Fixture::new();
+    let empty = assemble(None, None, Some(&fixture.db), &PromptOptions::default()).unwrap();
+    assert!(empty.contains("# 核心规则"), "共享片段永远在");
+    assert!(empty.contains("# 事实仲裁"), "事实仲裁永远在");
+
     let prompt = assemble(Some(&agent("主笔")), None, Some(&fixture.db), &PromptOptions::default()).unwrap();
     assert!(prompt.starts_with("你是主笔。"), "{prompt}");
     assert!(prompt.contains("\n\n# 核心规则"));
@@ -174,7 +169,7 @@ fn options_switch_the_sections_off() {
     assert!(!prompt.contains("# 核心规则"), "{prompt}");
 }
 
-/// 作品概况数出卷与已写章节的章数。
+/// 作品概况数出卷与已写章节的章数；技能索引只给索引不给正文，只有核心记忆进上下文。
 #[test]
 fn the_overview_counts_volumes_and_written_chapters() {
     let fixture = Fixture::new();
@@ -202,11 +197,8 @@ fn the_overview_counts_volumes_and_written_chapters() {
     assert!(prompt.contains("2 卷、3 章"), "{prompt}");
     assert!(prompt.contains("其中 1 章已有正文"), "{prompt}");
     assert!(prompt.contains("用工具读取"), "{prompt}");
-}
 
-/// 技能索引与核心记忆：没有可用条目时就不出这一段。
-#[test]
-fn skill_index_and_memories_are_empty_without_usable_entries() {
+    // 没有可用条目时就不出这一段。
     assert!(skill_index(&[]).is_none());
     assert!(core_memories(&[]).is_none());
 
@@ -226,7 +218,7 @@ fn skill_index_and_memories_are_empty_without_usable_entries() {
     assert!(!memories.contains("按需读取"), "{memories}");
 }
 
-/// 工具白名单可以写具体工具名，也可以写命名空间。
+/// 工具白名单可以写具体工具名，也可以写命名空间；故事状态按新到旧列出。
 #[test]
 fn a_tool_allowlist_keeps_named_tools_and_namespaces() {
     let defs = tools::all();
@@ -240,11 +232,8 @@ fn a_tool_allowlist_keeps_named_tools_and_namespaces() {
 
     // 白名单为空表示全都给。
     assert_eq!(filter_tools(defs.clone(), &[]).len(), defs.len());
-}
 
-/// 故事状态按新到旧列出。
-#[test]
-fn story_state_snaps_are_listed_newest_first() {
+    // 故事状态按新到旧列出。
     let fixture = Fixture::new();
     for text in ["第一份", "第二份", "第三份"] {
         fixture.db.add_story_state(None, text, &serde_json::json!({})).unwrap();

@@ -5,7 +5,7 @@ use cpui::{IconName, Ui};
 use wink_agent::actions::{ActionKind, Strength};
 use wink_core::model::ChapterStatus;
 
-use crate::button::{ButtonLook, ButtonSpec, button};
+use crate::button::{ButtonLook, ButtonSpec, button, button_response};
 use crate::runner::Job;
 use crate::text;
 
@@ -56,6 +56,9 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     let busy = workspace.busy();
     let acting = workspace.acting();
     let dirty = workspace.dirty();
+    // 没绑模型时 AI 相关的按钮点了也没有用，干脆禁用并在悬停提示里说清楚原因。
+    let has_model = workspace.model.is_some();
+    let no_model_hint = "先在设置里绑定一个模型";
     ui.row()
         .w_fill()
         .px(12)
@@ -84,35 +87,31 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                 let spec = ButtonSpec::new(kind.label())
                     .look(ButtonLook::Outline)
                     .loading(acting)
-                    .disabled(busy);
+                    .disabled(busy || !has_model);
+                let spec = if has_model { spec } else { spec.tooltip(no_model_hint) };
                 if button(ui, ("action", kind.label()), spec) {
                     act = Some(kind);
                 }
             }
             ui.spacer();
+            // 工具栏挤的时候，字数宁可截断也不能折行，否则整条工具栏会变高。
             ui.text(format!("{} 字", text::stats(&workspace.draft).words()))
                 .muted()
                 .text_sm()
-                .tabular_nums(true);
+                .tabular_nums(true)
+                .truncate();
             let spec = ButtonSpec::new("定稿并提取事实")
                 .icon(IconName::Check)
                 .look(ButtonLook::Ghost)
                 .loading(acting)
-                .disabled(busy || dirty);
+                .disabled(busy || dirty || !has_model);
+            let spec = if has_model {
+                spec
+            } else {
+                spec.tooltip("定稿要调用模型提取事实，先绑定一个模型")
+            };
             if button(ui, "chapter-finalize", spec) {
                 chronicle = true;
-            }
-            let meta = if workspace.show_meta {
-                "收起属性"
-            } else {
-                "章节属性"
-            };
-            if button(
-                ui,
-                "chapter-meta",
-                ButtonSpec::new(meta).icon(IconName::PanelRight).look(ButtonLook::Ghost),
-            ) {
-                workspace.show_meta = !workspace.show_meta;
             }
             let ai = if workspace.show_ai { "隐藏 AI" } else { "AI 面板" };
             if button(
@@ -122,22 +121,32 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
             ) {
                 workspace.show_ai = !workspace.show_ai;
             }
-            if button(
+            // 视图与导出类的低频操作收进「更多」，工具栏才不会在窄窗口里挤成一团。
+            let (_, more) = button_response(
                 ui,
-                "work-export",
-                ButtonSpec::new("导出").icon(IconName::Download).look(ButtonLook::Ghost),
-            ) {
-                ui.open_dialog("export");
-            }
-            if button(
-                ui,
-                "chapter-history",
-                ButtonSpec::new("历史版本")
-                    .icon(IconName::History)
-                    .look(ButtonLook::Ghost),
-            ) {
-                ui.open_dialog("history");
-            }
+                "chapter-more",
+                ButtonSpec::new("更多")
+                    .icon(IconName::More)
+                    .look(ButtonLook::Ghost)
+                    .icon_only()
+                    .tooltip("章节属性、导出、历史版本"),
+            );
+            ui.dropdown_menu(&more).children(|ui| {
+                let meta = if workspace.show_meta {
+                    "收起章节属性"
+                } else {
+                    "显示章节属性"
+                };
+                if ui.menu_item(meta).clicked() {
+                    workspace.show_meta = !workspace.show_meta;
+                }
+                if ui.menu_item("导出作品…").clicked() {
+                    ui.open_dialog("export");
+                }
+                if ui.menu_item("历史版本…").clicked() {
+                    ui.open_dialog("history");
+                }
+            });
         });
 
     // 快捷动作的结果
@@ -199,9 +208,14 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                 && let Some(current) = &mut workspace.current
             {
                 current.chapter_title = title.clone();
+                current.updated_by = wink_core::Actor::User.label().to_owned();
                 let _ = workspace.db.update_chapter(current);
             }
             let input = ui.textarea(&mut workspace.draft).h_fill().w_fill().response();
+            if input.changed() {
+                // 改动先记下来，停手两秒后由 poll_autosave 落盘。
+                workspace.note_edit();
+            }
             if let Some(selection) = ui.text_selection(&input) {
                 let selected = workspace.draft.get(selection.range()).unwrap_or("").to_owned();
                 if !selected.trim().is_empty() {
@@ -227,6 +241,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         && let Some(current) = &mut workspace.current
                     {
                         current.chapter_status = status;
+                        current.updated_by = wink_core::Actor::User.label().to_owned();
                         let _ = workspace.db.update_chapter(current);
                     }
                 });
@@ -236,6 +251,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         && let Some(current) = &mut workspace.current
                     {
                         current.chapter_tension = tension;
+                        current.updated_by = wink_core::Actor::User.label().to_owned();
                         let _ = workspace.db.update_chapter(current);
                     }
                 });
@@ -245,6 +261,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         && let Some(current) = &mut workspace.current
                     {
                         current.chapter_emotion = emotion;
+                        current.updated_by = wink_core::Actor::User.label().to_owned();
                         let _ = workspace.db.update_chapter(current);
                     }
                 });
@@ -254,6 +271,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         && let Some(current) = &mut workspace.current
                     {
                         current.chapter_outline = outline;
+                        current.updated_by = wink_core::Actor::User.label().to_owned();
                         let _ = workspace.db.update_chapter(current);
                     }
                 });
@@ -263,6 +281,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         && let Some(current) = &mut workspace.current
                     {
                         current.chapter_brief = brief;
+                        current.updated_by = wink_core::Actor::User.label().to_owned();
                         let _ = workspace.db.update_chapter(current);
                     }
                 });
@@ -272,6 +291,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         && let Some(current) = &mut workspace.current
                     {
                         current.chapter_events = events;
+                        current.updated_by = wink_core::Actor::User.label().to_owned();
                         let _ = workspace.db.update_chapter(current);
                     }
                 });
@@ -313,6 +333,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     if chronicle {
         if let Some(current) = &mut workspace.current {
             current.chapter_status = ChapterStatus::Done;
+            current.updated_by = wink_core::Actor::User.label().to_owned();
             let _ = workspace.db.update_chapter(current);
         }
         if let Some(model) = workspace.model {

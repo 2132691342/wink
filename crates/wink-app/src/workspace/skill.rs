@@ -5,6 +5,15 @@ use cpui::{IconName, Ui};
 use super::Workspace;
 
 pub(super) fn skill_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
+    if workspace.skills.is_empty() {
+        ui.column().w_fill().gap(6).px(4).py(12).children(|ui| {
+            ui.text("还没有技能").font_bold().text_sm();
+            ui.text("去「设置 → 技能」导入技能包，或让 AI 帮你写一个。")
+                .muted()
+                .text_sm();
+        });
+        return;
+    }
     let mut selected = workspace.skill;
     for skill in &workspace.skills {
         ui.key(skill.id, |ui| {

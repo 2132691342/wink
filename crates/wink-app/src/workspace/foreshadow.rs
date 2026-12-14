@@ -18,10 +18,14 @@ pub(super) fn foreshadow_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
             .look(ButtonLook::Outline)
             .icon(IconName::Plus)
             .fill_width(),
-    ) && let Ok(item) = workspace.db.create_foreshadowing("新伏笔", "")
-    {
-        workspace.reload();
-        workspace.foreshadowing = Some(item.id);
+    ) {
+        match workspace.db.create_foreshadowing("新伏笔", "") {
+            Ok(item) => {
+                workspace.reload();
+                workspace.foreshadowing = Some(item.id);
+            }
+            Err(error) => workspace.save_error = Some(format!("新建伏笔失败：{error}")),
+        }
     }
     let mut selected = workspace.foreshadowing;
     let mut removed = None;

@@ -1,7 +1,7 @@
 //! 模型可调用的工具：读作品库、写作品库、读技能与附件。
 //!
 //! 工具是模型与作品库之间的接口，所以这里测的是「模型给什么、库变成什么」，
-//! 而不是某个内部函数。
+//! 而不是某个内部函数。每个领域各用一个测试把整条链路走一遍。
 
 mod support;
 
@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 
 use wink_agent::tools::{Effect, ToolContext, ToolDef, ToolError, ToolResult, all, execute, find, skill_tools};
 use wink_core::ai::{ReferenceKind, Skill, SkillReference};
-use wink_core::model::{Chapter, ChapterKind};
 
 /// 调用一个工具，返回解析好的 JSON。
 fn call_tool(fixture: &Fixture, tool_name: &str, args: Value) -> ToolResult<Value> {
@@ -23,23 +22,6 @@ fn call_tool(fixture: &Fixture, tool_name: &str, args: Value) -> ToolResult<Valu
     };
     let text = execute(tool_name, &args, &ctx)?;
     Ok(serde_json::from_str(&text).expect("工具返回 JSON"))
-}
-
-/// 建一卷两章。
-fn seed(fixture: &Fixture) -> (Chapter, Chapter) {
-    let volume = fixture
-        .db
-        .create_chapter(None, ChapterKind::Volume, "第一卷", None)
-        .unwrap();
-    let a = fixture
-        .db
-        .create_chapter(Some(volume.id), ChapterKind::Chapter, "开端", None)
-        .unwrap();
-    let b = fixture
-        .db
-        .create_chapter(Some(volume.id), ChapterKind::Chapter, "异变", None)
-        .unwrap();
-    (a, b)
 }
 
 /// 一个技能。
@@ -74,9 +56,9 @@ fn sample_skill() -> Skill {
     }
 }
 
-/// 每个工具有唯一的名字和一份说明；默认权限按效果分。
+/// 工具清单本身要自洽：名字唯一、都有说明、默认权限按效果分。
 #[test]
-fn every_tool_has_a_unique_name_and_a_summary() {
+fn the_tool_registry_is_consistent() {
     let tools = all();
     let mut tool_names: Vec<&str> = tools.iter().map(ToolDef::tool_name).collect();
     tool_names.sort_unstable();
@@ -90,11 +72,8 @@ fn every_tool_has_a_unique_name_and_a_summary() {
         assert!(find(def.tool_name()).is_some());
     }
     assert!(find("no_such_tool").is_none());
-}
 
-/// 只读默认放行，写入与删除默认询问。
-#[test]
-fn only_writes_and_deletes_need_approval_by_default() {
+    // 只读默认放行，写入与删除默认询问。
     for def in all() {
         match def.tool_name() {
             "chapter_delete" | "chapter_restore" | "character_delete" | "entity_delete" | "relation_delete"
@@ -111,11 +90,11 @@ fn only_writes_and_deletes_need_approval_by_default() {
     }
 }
 
-/// 章节：建、读、改、翻页、删。
+/// 章节的整条链路：建卷建章、改正文留快照、偏移分页读、回滚、删卷级联。
 ///
-/// 改正文会留版本快照并刷新字数，回滚能还原。
+/// 父子关系要检查：章不能没有卷，卷不能套在章里；参数不合法要拒绝。
 #[test]
-fn chapters_are_listed_created_read_updated_and_restored() {
+fn chapters_round_trip_and_validate_their_arguments() {
     let fixture = Fixture::empty();
     let volume = call_tool(
         &fixture,
@@ -130,9 +109,13 @@ fn chapters_are_listed_created_read_updated_and_restored() {
     )
     .unwrap();
     let chapter_id = chapter["chapter_id"].as_i64().unwrap();
-
-    let list = call_tool(&fixture, "chapter_list", json!({})).unwrap();
-    assert_eq!(list["chapters"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        call_tool(&fixture, "chapter_list", json!({})).unwrap()["chapters"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 
     // 先给章节一段旧正文，改的时候才有东西可回滚。
     let mut chapter_row = fixture.db.chapter(chapter_id).unwrap().unwrap();
@@ -180,15 +163,45 @@ fn chapters_are_listed_created_read_updated_and_restored() {
     let after = call_tool(&fixture, "chapter_revisions", json!({ "chapter_id": chapter_id })).unwrap();
     assert_eq!(after["revisions"].as_array().unwrap().len(), 2);
     assert_eq!(after["revisions"][0]["change_source"], "rollback");
-}
 
-/// 章节的父子关系要检查：章不能没有卷，卷不能套在章里。
-#[test]
-fn creating_a_chapter_checks_its_parent() {
+    // 参数校验：没字段、章节不存在、状态名不对。
+    let error = call_tool(&fixture, "chapter_update", json!({ "chapter_id": chapter_id })).unwrap_err();
+    assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("没有要修改")));
+    let error = call_tool(
+        &fixture,
+        "chapter_update",
+        json!({ "chapter_id": 404, "chapter_title": "x" }),
+    )
+    .unwrap_err();
+    assert!(matches!(error, ToolError::NotFound(_)));
+    let error = call_tool(
+        &fixture,
+        "chapter_update",
+        json!({ "chapter_id": chapter_id, "chapter_status": "published" }),
+    )
+    .unwrap_err();
+    assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("published")));
+
+    // 删卷连带删章。
+    call_tool(
+        &fixture,
+        "chapter_delete",
+        json!({ "chapter_id": volume["chapter_id"] }),
+    )
+    .unwrap();
+    assert!(fixture.db.chapter(chapter_id).unwrap().is_none());
+    assert_eq!(
+        call_tool(&fixture, "chapter_list", json!({})).unwrap()["chapters"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // 父子关系：章不能没有卷，卷不能套在章里。
     let fixture = Fixture::new();
     let error = call_tool(&fixture, "chapter_create", json!({ "chapter_title": "无卷之章" })).unwrap_err();
     assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("parent_id")));
-
     let volume = call_tool(
         &fixture,
         "chapter_create",
@@ -210,47 +223,7 @@ fn creating_a_chapter_checks_its_parent() {
     assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("卷不能")));
 }
 
-/// 改章节时参数要合法：没有要改的字段、章节不存在、状态名不对，都要拒绝。
-#[test]
-fn updating_a_chapter_validates_its_arguments() {
-    let fixture = Fixture::new();
-    let (a, _) = seed(&fixture);
-    let error = call_tool(&fixture, "chapter_update", json!({ "chapter_id": a.id })).unwrap_err();
-    assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("没有要修改")));
-    let error = call_tool(
-        &fixture,
-        "chapter_update",
-        json!({ "chapter_id": 404, "chapter_title": "x" }),
-    )
-    .unwrap_err();
-    assert!(matches!(error, ToolError::NotFound(_)));
-    let error = call_tool(
-        &fixture,
-        "chapter_update",
-        json!({ "chapter_id": a.id, "chapter_status": "published" }),
-    )
-    .unwrap_err();
-    assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("published")));
-}
-
-/// 删卷连带删章。
-#[test]
-fn deleting_a_volume_deletes_its_chapters() {
-    let fixture = Fixture::empty();
-    let (a, _) = seed(&fixture);
-    let volume = fixture.db.chapter(a.parent_id.unwrap()).unwrap().unwrap();
-    call_tool(&fixture, "chapter_delete", json!({ "chapter_id": volume.id })).unwrap();
-    assert!(fixture.db.chapter(a.id).unwrap().is_none());
-    assert_eq!(
-        call_tool(&fixture, "chapter_list", json!({})).unwrap()["chapters"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
-    );
-}
-
-/// 大纲与节拍。
+/// 大纲与节拍：单行大纲 + 按时间排的节拍，改不存在的节拍报 `NotFound`。
 #[test]
 fn outline_and_beats_round_trip() {
     let fixture = Fixture::new();
@@ -273,11 +246,12 @@ fn outline_and_beats_round_trip() {
     )
     .unwrap();
     let beat_id = beat["beat_id"].as_i64().unwrap();
-    call_tool(&fixture,
-            "beat_upsert",
-            json!({ "beat_id": beat_id, "beat_timepoint": "第 3 年冬", "beat_result": "留下遗物", "estimated_chapters": 3 }),
-        )
-        .unwrap();
+    call_tool(
+        &fixture,
+        "beat_upsert",
+        json!({ "beat_id": beat_id, "beat_timepoint": "第 3 年冬", "beat_result": "留下遗物", "estimated_chapters": 3 }),
+    )
+    .unwrap();
     let beats = call_tool(&fixture, "outline_get", json!({})).unwrap();
     assert_eq!(beats["beats"].as_array().unwrap().len(), 1);
     assert_eq!(beats["beats"][0]["beat_result"], "留下遗物");
@@ -291,10 +265,15 @@ fn outline_and_beats_round_trip() {
     assert!(matches!(error, ToolError::NotFound(_)));
 }
 
-/// 人物档案：整份档案原样存取，非法字段被拒。
+/// 资料库：人物档案、实体、关系、伏笔、文档各自的读写与校验。
+///
+/// 人物档案整份原样存取，不认识的字段与类型不对的字段都拒绝；关系带上依据与证据，
+/// 指向不存在的实体被拒。
 #[test]
-fn characters_are_created_updated_and_deleted() {
+fn the_library_holds_profiles_entities_relations_foreshadowings_and_documents() {
     let fixture = Fixture::new();
+
+    // 人物档案。
     let created = call_tool(
         &fixture,
         "character_upsert",
@@ -314,16 +293,14 @@ fn characters_are_created_updated_and_deleted() {
     assert_eq!(profile["character_motive"], "查明父亲下落");
     assert_eq!(profile["character_aliases"], json!(["渊哥", "林公子"]));
     assert_eq!(profile["character_behavior_tags"][0]["trigger_context"], "被追问身世时");
-
-    call_tool(&fixture,
-            "character_upsert",
-            json!({ "character_id": character_id, "character_name": "林渊", "character_fields": { "current_location": "临渊城" } }),
-        )
-        .unwrap();
+    call_tool(
+        &fixture,
+        "character_upsert",
+        json!({ "character_id": character_id, "character_name": "林渊", "character_fields": { "current_location": "临渊城" } }),
+    )
+    .unwrap();
     let list = call_tool(&fixture, "character_list", json!({})).unwrap();
     assert_eq!(list["characters"][0]["current_location"], "临渊城");
-
-    // 不认识的字段与类型不对的字段都拒绝。
     let error = call_tool(
         &fixture,
         "character_upsert",
@@ -331,27 +308,24 @@ fn characters_are_created_updated_and_deleted() {
     )
     .unwrap_err();
     assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("height")));
-    let error = call_tool(&fixture,
-            "character_upsert",
-            json!({ "character_id": character_id, "character_name": "林渊", "character_fields": { "character_behavior_tags": 7 } }),
-        )
-        .unwrap_err();
+    let error = call_tool(
+        &fixture,
+        "character_upsert",
+        json!({ "character_id": character_id, "character_name": "林渊", "character_fields": { "character_behavior_tags": 7 } }),
+    )
+    .unwrap_err();
     assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("character_behavior_tags")));
-
     call_tool(&fixture, "character_delete", json!({ "character_id": character_id })).unwrap();
     assert!(call_tool(&fixture, "character_get", json!({ "character_id": character_id })).is_err());
-}
 
-/// 实体与关系：关系带上依据与证据，指向不存在的实体被拒。
-#[test]
-fn entities_and_relations_round_trip() {
-    let fixture = Fixture::new();
+    // 实体与关系。
     let hero = call_tool(&fixture, "character_upsert", json!({ "character_name": "林渊" })).unwrap();
-    let sword = call_tool(&fixture,
-            "entity_upsert",
-            json!({ "entity_name": "断剑", "entity_kind": "item", "entity_fields": { "entity_summary": "家传", "entity_tags": "武器,遗物" } }),
-        )
-        .unwrap();
+    let sword = call_tool(
+        &fixture,
+        "entity_upsert",
+        json!({ "entity_name": "断剑", "entity_kind": "item", "entity_fields": { "entity_summary": "家传", "entity_tags": "武器,遗物" } }),
+    )
+    .unwrap();
     let city = call_tool(
         &fixture,
         "entity_upsert",
@@ -386,7 +360,6 @@ fn entities_and_relations_round_trip() {
         )
         .is_err()
     );
-
     let relation = call_tool(
         &fixture,
         "relation_upsert",
@@ -410,7 +383,6 @@ fn entities_and_relations_round_trip() {
     assert_eq!(relations["relations"][0]["source"]["entity_name"], "林渊");
     assert_eq!(relations["relations"][0]["target"]["entity_name"], "断剑");
     assert_eq!(relations["relations"][0]["relation_proof"], "第一章提到他佩着断剑");
-
     // 指向不存在的实体时拒绝。
     let error = call_tool(
         &fixture,
@@ -426,7 +398,6 @@ fn entities_and_relations_round_trip() {
     .unwrap_err();
     assert!(matches!(error, ToolError::NotFound(_)));
     assert!(call_tool(&fixture, "relation_list", json!({ "entity_kind": "character" })).is_err());
-
     call_tool(
         &fixture,
         "relation_delete",
@@ -440,15 +411,10 @@ fn entities_and_relations_round_trip() {
             .len(),
         0
     );
-
     call_tool(&fixture, "entity_delete", json!({ "entity_id": city["entity_id"] })).unwrap();
     assert!(call_tool(&fixture, "entity_get", json!({ "entity_id": city["entity_id"] })).is_err());
-}
 
-/// 伏笔账本：按状态查、按状态改。
-#[test]
-fn foreshadowings_are_kept_as_a_ledger() {
-    let fixture = Fixture::new();
+    // 伏笔账本：按状态查、按状态改。
     let planted = call_tool(
         &fixture,
         "foreshadow_upsert",
@@ -461,11 +427,15 @@ fn foreshadowings_are_kept_as_a_ledger() {
         json!({ "foreshadow_title": "老仆", "foreshadow_setup": "会武" }),
     )
     .unwrap();
-    let all = call_tool(&fixture, "foreshadow_list", json!({})).unwrap();
-    assert_eq!(all["foreshadowings"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        call_tool(&fixture, "foreshadow_list", json!({})).unwrap()["foreshadowings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     let pending = call_tool(&fixture, "foreshadow_list", json!({ "foreshadow_status": "pending" })).unwrap();
     assert_eq!(pending["foreshadowings"][0]["foreshadow_title"], "老仆");
-
     call_tool(
         &fixture,
         "foreshadow_upsert",
@@ -492,34 +462,37 @@ fn foreshadowings_are_kept_as_a_ledger() {
         )
         .is_err()
     );
-}
 
-/// 设定文档树。
-#[test]
-fn documents_round_trip() {
-    let fixture = Fixture::new();
+    // 设定文档树：建文件夹、建文档、改、删文件夹连带删子项。
     let folder = call_tool(
         &fixture,
         "document_upsert",
         json!({ "document_title": "世界观", "is_folder": true }),
     )
     .unwrap();
-    let doc = call_tool(&fixture,
-            "document_upsert",
-            json!({ "document_title": "力量体系", "document_content": "# 体系\n\n九品。", "parent_id": folder["document_id"] }),
-        )
-        .unwrap();
-    let list = call_tool(&fixture, "document_list", json!({})).unwrap();
-    assert_eq!(list["documents"].as_array().unwrap().len(), 2);
+    let doc = call_tool(
+        &fixture,
+        "document_upsert",
+        json!({ "document_title": "力量体系", "document_content": "# 体系\n\n九品。", "parent_id": folder["document_id"] }),
+    )
+    .unwrap();
+    assert_eq!(
+        call_tool(&fixture, "document_list", json!({})).unwrap()["documents"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     assert_eq!(
         call_tool(&fixture, "document_get", json!({ "document_id": doc["document_id"] })).unwrap()["document_content"],
         "# 体系\n\n九品。"
     );
-    call_tool(&fixture,
-            "document_upsert",
-            json!({ "document_id": doc["document_id"], "document_title": "力量体系（修订）", "document_content": "八品。" }),
-        )
-        .unwrap();
+    call_tool(
+        &fixture,
+        "document_upsert",
+        json!({ "document_id": doc["document_id"], "document_title": "力量体系（修订）", "document_content": "八品。" }),
+    )
+    .unwrap();
     assert_eq!(
         call_tool(&fixture, "document_get", json!({ "document_id": doc["document_id"] })).unwrap()["document_title"],
         "力量体系（修订）"
@@ -539,9 +512,11 @@ fn documents_round_trip() {
     );
 }
 
-/// 故事状态、规则、记忆、待办、灵感：挂在作品上的几样东西。
+/// 挂在作品上的杂项：故事状态、规则、记忆、待办、灵感。
+///
+/// 记忆重复的与空的都不存，枚举写错要拒绝。
 #[test]
-fn story_state_rules_memories_tasks_and_tips_round_trip() {
+fn story_state_memories_tasks_and_tips_round_trip() {
     let fixture = Fixture::new();
     let added = call_tool(
         &fixture,
@@ -572,7 +547,6 @@ fn story_state_rules_memories_tasks_and_tips_round_trip() {
         0
     );
 
-    // 记忆重复的与空的都不存。
     let memory = call_tool(
         &fixture,
         "memory_add",
@@ -581,7 +555,7 @@ fn story_state_rules_memories_tasks_and_tips_round_trip() {
     .unwrap();
     assert_eq!(memory["stored"], true);
     let again = call_tool(&fixture, "memory_add", json!({ "memory_content": "短句为主" })).unwrap();
-    assert_eq!(again["stored"], false);
+    assert_eq!(again["stored"], false, "重复内容不存");
     assert_eq!(
         call_tool(&fixture, "memory_list", json!({})).unwrap()["memories"]
             .as_array()
@@ -622,9 +596,9 @@ fn story_state_rules_memories_tasks_and_tips_round_trip() {
     assert_eq!(fixture.db.tips().unwrap().len(), 1);
 }
 
-/// 技能：列出来、加载正文、按需读附件。
+/// 技能：列出来、加载正文、按需读附件；停用或撤销的技能不给工具、也加载不了。
 #[test]
-fn skills_are_listed_loaded_and_read_on_demand() {
+fn skills_are_loaded_on_demand_and_disabled_ones_are_refused() {
     let fixture = Fixture::new();
     fixture.db.install_skill(&sample_skill(), true).unwrap();
     let list = call_tool(&fixture, "skill_list", json!({})).unwrap();
@@ -652,40 +626,36 @@ fn skills_are_listed_loaded_and_read_on_demand() {
     );
     assert!(call_tool(&fixture, "skill_reference_list", json!({ "call_name": "missing" })).is_err());
     assert!(call_tool(&fixture, "skill_missing", json!({})).is_err());
-}
 
-/// 技能变成工具：停用与撤销的不给。
-#[test]
-fn skill_tools_are_named_after_the_call_name_and_skip_disabled_skills() {
+    // 技能变成工具：停用与撤销的不给。
     let mut disabled = sample_skill();
     disabled.call_name = "off".to_owned();
     disabled.is_enabled = false;
     let mut revoked = sample_skill();
     revoked.call_name = "gone".to_owned();
     revoked.is_revoked = true;
-    let tools = skill_tools(&[sample_skill(), disabled, revoked]);
+    let tools = skill_tools(&[sample_skill(), disabled.clone(), revoked]);
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0].tool_name(), "skill_chapter-writing");
     assert!(tools[0].spec.tool_description.contains("写正文时"));
     assert_eq!(tools[0].effect, Effect::Read);
-}
 
-/// 停用的技能加载不了。
-#[test]
-fn a_disabled_skill_cannot_be_loaded() {
+    // 停用的技能加载不了，启用后可以。
     let fixture = Fixture::new();
-    let mut skill = sample_skill();
-    skill.is_enabled = false;
-    let (installed, _) = fixture.db.install_skill(&skill, true).unwrap();
+    let mut off = sample_skill();
+    off.is_enabled = false;
+    let (installed, _) = fixture.db.install_skill(&off, true).unwrap();
     let error = call_tool(&fixture, "skill_chapter-writing", json!({})).unwrap_err();
     assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("停用")));
     fixture.db.set_skill_state(installed.id, true, false).unwrap();
     assert!(call_tool(&fixture, "skill_chapter-writing", json!({})).is_ok());
 }
 
-/// 不认识的工具与缺参数都报错。
+/// 参数与联网：不认识的工具、缺参数、类型不对都报错；抓网页要先允许且只支持 http(s)。
+///
+/// 审批摘要要说清楚要动什么：对象与字段都点出来。
 #[test]
-fn unknown_tools_and_missing_arguments_are_reported() {
+fn arguments_are_validated_and_summaries_name_the_target() {
     let fixture = Fixture::new();
     let ctx = ToolContext {
         store: &fixture.store,
@@ -701,12 +671,8 @@ fn unknown_tools_and_missing_arguments_are_reported() {
         call_tool(&fixture, "chapter_get", json!({ "chapter_id": "3" })),
         Err(ToolError::Invalid(_))
     ));
-}
 
-/// 抓网页要先允许，且只支持 http(s)。
-#[test]
-fn web_fetch_is_refused_when_disabled_or_not_http() {
-    let fixture = Fixture::new();
+    // 抓网页要先允许，且只支持 http(s)。
     assert!(matches!(
         call_tool(&fixture, "web_fetch", json!({ "page_url": "https://example.com" })),
         Err(ToolError::Denied)
@@ -719,21 +685,15 @@ fn web_fetch_is_refused_when_disabled_or_not_http() {
     };
     let error = execute("web_fetch", &json!({ "page_url": "file:///etc/passwd" }), &ctx).unwrap_err();
     assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("http")));
-}
 
-/// HTML 变成纯文本：去掉脚本、样式与标签。
-#[test]
-fn html_becomes_plain_text() {
+    // HTML 变成纯文本：去掉脚本、样式与标签。
     let text = wink_agent::tools::web::html_to_text(
         "<html><head><style>p{color:red}</style><script>var x = '<b>';</script></head>\
          <body><h1>标题</h1><p>第一段 <b>加粗</b>。</p><p>第二段</p></body></html>",
     );
     assert_eq!(text, "标题 第一段 加粗 。 第二段");
-}
 
-/// 审批摘要说清楚要动什么：对象与字段都点出来。
-#[test]
-fn summaries_name_the_target_and_the_fields() {
+    // 审批摘要。
     let update = find("chapter_update").unwrap();
     let summary = update.describe(
         &json!({ "chapter_id": 7, "chapter_title": "开端", "chapter_content": "正文", "chapter_tension": 3 }),

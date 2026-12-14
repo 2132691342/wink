@@ -69,7 +69,28 @@ pub fn show(app: &mut Wink, ui: &mut Ui<'_>) {
         workspace.want_save = false;
         if workspace.save_chapter(&app.store) {
             workspace.reload();
+            app.notify("已保存", false);
+        } else {
+            app.notify("保存失败：写不进作品库", true);
         }
+    }
+    // 自动保存：正文停手一会儿就写一次，别让用户攒着改动等手动点保存。
+    if workspace.poll_autosave() {
+        let _ = app.store.refresh_word_count(workspace.work.id);
+        app.notify("已自动保存", false);
+    } else if workspace.autosave_pending.is_some() {
+        // 还有改动没落盘：过一会儿再看一眼，别让定时器睡过头。
+        ui.request_repaint_after(std::time::Duration::from_millis(
+            crate::workspace::state::AUTOSAVE_IDLE_MS as u64,
+        ));
+    }
+    if let Some(error) = workspace.save_error.take() {
+        app.notify(error, true);
+    }
+    // 删除要在应用层弹确认框：确认之后才真的删，取消就什么都不做。
+    if let Some(action) = workspace.pending_delete.take() {
+        let note = workspace.delete_note.take();
+        app.confirm_delete = Some(crate::DeleteRequest::for_action(action, note));
     }
     app.workspace = Some(workspace);
 }

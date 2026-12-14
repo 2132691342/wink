@@ -57,7 +57,7 @@ fn a_pack_gets_an_ascii_call_name_and_rejects_malformed_sources() {
     assert!(parse("---\nname: A\n没有结束标记", "test").is_err());
 }
 
-/// 从目录读入技能包，连附件一起读。
+/// 从目录读入技能包，连附件一起读；没有 `SKILL.md` 报错；超过 1 MB 的附件被拒。
 #[test]
 fn a_directory_is_read_with_its_references() {
     let dir = temp_dir("read");
@@ -68,23 +68,17 @@ fn a_directory_is_read_with_its_references() {
     assert_eq!(pack.references.len(), 1);
     assert_eq!(pack.references[0].0, "density.md");
     assert_eq!(pack.references[0].1, "300 字一个爽点");
-}
 
-/// 目录里没有 `SKILL.md` 就是错误。
-#[test]
-fn a_directory_without_a_skill_file_is_an_error() {
-    let dir = temp_dir("missing");
-    std::fs::create_dir_all(&dir.0).unwrap();
-    assert!(from_dir(&dir.0).is_err());
-}
+    // 没有 SKILL.md。
+    let empty = temp_dir("missing");
+    std::fs::create_dir_all(&empty.0).unwrap();
+    assert!(from_dir(&empty.0).is_err());
 
-/// 超过 1 MB 的附件被拒。
-#[test]
-fn an_oversized_reference_is_rejected() {
-    let dir = temp_dir("oversized");
+    // 超过 1 MB 的附件。
+    let oversized = temp_dir("oversized");
     let big = "甲".repeat(1024 * 1024 + 1);
-    write_pack(&dir.0, "章节写作", &[("big.md", &big)]);
-    assert!(from_dir(&dir.0).is_err());
+    write_pack(&oversized.0, "章节写作", &[("big.md", &big)]);
+    assert!(from_dir(&oversized.0).is_err());
 }
 
 /// 安装：调用名冲突时报错，同意覆盖才替换。
@@ -121,11 +115,8 @@ fn export_writes_a_directory_that_reads_back_identically() {
     assert_eq!(back.pack.skill_body, installed.skill.skill_body);
     assert_eq!(back.call_name(), installed.skill.call_name);
     assert_eq!(back.references.len(), installed.skill.skill_references.len());
-}
 
-/// 导出不会写到目标目录之外：附件文件名里的路径成分被清洗掉。
-#[test]
-fn export_never_writes_outside_the_target_directory() {
+    // 导出不会写到目标目录之外：附件文件名里的路径成分被清洗掉。
     let mut skill = wink_core::ai::Skill {
         id: 0,
         call_name: "chapter-writing".to_owned(),
@@ -171,11 +162,7 @@ fn export_never_writes_outside_the_target_directory() {
     assert_eq!(written.len(), 1);
     assert!(!written[0].contains(".."), "{written:?}");
     assert!(!written[0].contains('/'), "{written:?}");
-}
-
-/// 只有文本类的附件名算数。
-#[test]
-fn reference_file_names_are_limited_to_text_formats() {
+    // 只有文本类的附件名算数。
     assert!(is_reference_name("rules.md"));
     assert!(is_reference_name("rules.MARKDOWN"));
     assert!(is_reference_name("notes.txt"));
@@ -209,11 +196,8 @@ fn git_urls_are_parsed_for_every_supported_host() {
     // 带 `.git` 后缀也行。
     let location = GitLocation::parse("https://github.com/owner/repo.git").unwrap();
     assert_eq!(location.repo, "owner/repo");
-}
 
-/// 认不出的地址被拒。
-#[test]
-fn unsupported_git_urls_are_rejected() {
+    // 认不出的地址被拒。
     assert!(GitLocation::parse("https://example.com/owner/repo").is_err());
     assert!(GitLocation::parse("不是地址").is_err());
     assert!(GitLocation::parse("https://github.com/owner").is_err());

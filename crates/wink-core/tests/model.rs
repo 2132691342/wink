@@ -1,6 +1,6 @@
 //! 领域模型的取值约定：枚举的显示名与存储值、标签列表的互转。
 //!
-//! 这些是全局约定，各处都依赖：一处写错，界面显示与数据库落库会同时偏掉。
+//! 这些是全局约定，一处写错，界面显示与数据库落库会同时偏掉，所以整组一起验。
 
 use wink_core::ai::{
     AgentRole, Feature, MemoryKind, MessageKind, Permission, PermissionScope, Protocol, ReferenceKind, SessionMode,
@@ -11,11 +11,11 @@ use wink_core::model::{
 };
 use wink_core::{join_list, split_list};
 
-/// 显示名反查：每个枚举的 `label()` 都能被 `from_label()` 找回来。
+/// 每个枚举的显示名都能反查回自己，存储值用 `snake_case`。
 ///
-/// 中文标签是界面上的唯一标识，改了它就等于改了整个界面。
+/// 中文标签是界面上的唯一标识，改了它就等于改了整个界面；存储值则是库里的字面量。
 #[test]
-fn enum_labels_round_trip() {
+fn every_enum_round_trips_through_its_label_and_key() {
     for protocol in Protocol::ALL {
         assert_eq!(Protocol::from_label(protocol.label()), Some(protocol));
     }
@@ -88,29 +88,22 @@ fn enum_labels_round_trip() {
     assert_eq!(WorkStatus::from_label("连载中"), None);
     assert_eq!(Slot::from_key("nope"), None);
     assert_eq!(PermissionScope::from_label("nope"), None);
-}
 
-/// 存储值用 `snake_case`，和界面上显示的中文名是两套东西。
-#[test]
-fn enums_serialize_as_snake_case() {
+    // 落库用 snake_case，与界面上的中文名是两套东西。
     assert_eq!(serde_json::to_string(&WorkStatus::Completed).unwrap(), "\"completed\"");
     assert_eq!(serde_json::to_string(&EntityKind::Item).unwrap(), "\"item\"");
     let status: ForeshadowStatus = serde_json::from_str("\"paid\"").unwrap();
     assert_eq!(status, ForeshadowStatus::Paid);
 }
 
-/// 附件的种类由扩展名决定，认不出来的扩展名不硬塞成文本。
+/// 附件的种类由扩展名决定；标签在库里是数组、在界面是一串逗号分隔的文本。
 #[test]
-fn reference_kind_follows_the_extension() {
+fn attachments_and_tag_lists_follow_their_text_form() {
     assert_eq!(ReferenceKind::from_extension("rules.MD"), Some(ReferenceKind::Markdown));
     assert_eq!(ReferenceKind::from_extension("data.json"), Some(ReferenceKind::Json));
     assert_eq!(ReferenceKind::from_extension("README"), None);
     assert_eq!(ReferenceKind::from_extension("a.exe"), None);
-}
 
-/// 标签在数据库里是 JSON 数组，在界面上是一串逗号分隔的文本。
-#[test]
-fn lists_round_trip_without_empty_items() {
     let items = split_list(" 玄幻 , , 热血,群像 ");
     assert_eq!(items, ["玄幻", "热血", "群像"]);
     assert_eq!(join_list(&items), "玄幻, 热血, 群像");

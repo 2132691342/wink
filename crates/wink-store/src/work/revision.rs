@@ -95,6 +95,7 @@ impl WorkDb {
         )?;
         chapter.chapter_title = revision.revision_title.clone();
         chapter.chapter_content = revision.revision_content.clone();
+        chapter.updated_by = wink_core::Actor::Rollback.label().to_owned();
         self.update_chapter(&chapter)?;
         Ok(chapter)
     }

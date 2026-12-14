@@ -46,6 +46,26 @@ fn chapters_form_a_tree_with_word_counts() {
     assert!(db.update_chapter(&edited).is_err());
 }
 
+/// 审计字段：新建时记下创建者，改动后记下改动人。
+///
+/// wink 没有登录，所以「谁」是改动来源（用户 / AI / 导入 / 回滚）。
+/// 这一列如果一直是空串，版本历史里就分不清哪段是 AI 写的。
+#[test]
+fn audit_columns_record_who_changed_the_chapter() {
+    let db = TempWork::new("audit");
+    let chapter = db.create_chapter(None, ChapterKind::Chapter, "第一章", None).unwrap();
+    assert_eq!(chapter.created_by, "user", "新建章节记为用户");
+    assert_eq!(chapter.updated_by, "user");
+
+    let mut edited = chapter.clone();
+    edited.chapter_content = "AI 写的一段。".to_owned();
+    edited.updated_by = wink_core::Actor::Agent.label().to_owned();
+    db.update_chapter(&edited).unwrap();
+    let back = db.chapter(chapter.id).unwrap().unwrap();
+    assert_eq!(back.updated_by, "agent", "AI 改动记在 updated_by");
+    assert_eq!(back.created_by, "user", "创建者不跟着变");
+}
+
 /// 大纲是单行表；节拍按时间顺序排，估算章数不为负。
 #[test]
 fn outline_and_beats_round_trip() {

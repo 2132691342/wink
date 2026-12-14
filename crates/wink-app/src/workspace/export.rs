@@ -76,11 +76,27 @@ pub(super) fn export_dialog(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         });
     });
 
-    // 用户选好位置后写文件。
-    if let Some([path]) = ui.file_dialog_result("export-file") {
-        workspace.export_note = workspace.write_export(path);
+    // 用户选好位置后写文件：整本书的排版与写盘丢给后台，别让界面卡住。
+    if let Some([path]) = ui.file_dialog_result("export-file")
+        && let Some(job) = workspace.export_job(path.to_path_buf())
+    {
+        crate::runner::start(job);
+        workspace.export_note = Some(("正在导出…".to_owned(), false));
     }
     if let Some(note) = workspace.export_note.clone() {
-        ui.alert(&note).tone(cpui::Tone::Success);
+        let tone = if note.1 {
+            cpui::Tone::Danger
+        } else {
+            cpui::Tone::Success
+        };
+        ui.alert(&note.0).tone(tone);
+        // 提示看过就清掉：下次打开导出框不该还挂着上一次的结果。
+        if button(
+            ui,
+            "export-note-dismiss",
+            ButtonSpec::new("知道了").look(ButtonLook::Ghost),
+        ) {
+            workspace.export_note = None;
+        }
     }
 }

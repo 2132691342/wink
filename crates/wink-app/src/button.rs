@@ -206,6 +206,11 @@ fn fit_scale_x(body_width: f32, scale: f32) -> f32 {
 ///
 /// `button_key` 在同一个父容器里要唯一：动画状态按它保存。
 pub fn button(ui: &mut Ui<'_>, button_key: impl Hash, spec: ButtonSpec<'_>) -> bool {
+    button_response(ui, button_key, spec).0
+}
+
+/// 画一个按钮，返回点击结果与控件的 [`Response`]：下拉菜单之类的弹出层要挂在它上面。
+pub fn button_response(ui: &mut Ui<'_>, button_key: impl Hash, spec: ButtonSpec<'_>) -> (bool, Response) {
     let live = !spec.disabled && !spec.loading;
     let tooltip_text = spec.tooltip_text.unwrap_or(spec.button_text);
     // 控件自己持有文字与提示：调用方的字符串只在这一帧有效。
@@ -228,7 +233,7 @@ pub fn button(ui: &mut Ui<'_>, button_key: impl Hash, spec: ButtonSpec<'_>) -> b
         .tooltip(tooltip_text)
         .response();
     let keyboard = ui.key_pressed_on(&response, Key::Enter) || ui.key_pressed_on(&response, Key::Space);
-    live && (response.clicked() || keyboard)
+    (live && (response.clicked() || keyboard), response)
 }
 
 /// 一个按钮控件：画在画布上，状态过渡由 [`button`] 的 `button_key` 标识。
@@ -488,9 +493,10 @@ mod tests {
         }
     }
 
-    /// 缩放：悬停放大、按下缩小、加载时略小；过渡的中间值落在两端之间。
+    /// 五种状态：悬停放大、按下缩小、加载略小，每种外观有自己的配色，缩放不出画布。
     #[test]
-    fn hover_scales_up_and_press_scales_down() {
+    fn the_five_button_states_hold_their_contract() {
+        // 缩放：过渡的中间值落在两端之间。
         assert_eq!(scale_of(0.0, 0.0, false), 1.0);
         assert!(scale_of(1.0, 0.0, false) > 1.0, "悬停放大");
         assert!(scale_of(1.0, 1.0, false) < 1.0, "按下缩小");
@@ -498,11 +504,8 @@ mod tests {
         assert!(scale_of(0.0, 0.0, true) < 1.0, "加载时略小");
         let half = scale_of(0.5, 0.0, false);
         assert!(half > 1.0 && half < scale_of(1.0, 0.0, false), "过渡中间值落在两端之间");
-    }
 
-    /// 放大的按钮不能超出画布：窄按钮放满，宽按钮只放到画布允许的程度。
-    #[test]
-    fn a_scaled_body_never_leaves_its_canvas() {
+        // 放大的按钮不能超出画布：窄按钮放满，宽按钮只放到画布允许的程度。
         for width in [28.0, 96.0, 400.0] {
             let scale_x = fit_scale_x(width, HOVER_SCALE);
             assert!(width * scale_x <= width + 2.0 * BLEED, "宽 {width} 放大后超出画布");
@@ -510,11 +513,8 @@ mod tests {
         assert_eq!(fit_scale_x(96.0, HOVER_SCALE), HOVER_SCALE);
         assert!(fit_scale_x(400.0, HOVER_SCALE) < HOVER_SCALE);
         assert_eq!(fit_scale_x(400.0, PRESS_SCALE), PRESS_SCALE);
-    }
 
-    /// 每种外观有自己的配色：悬停、按下、禁用都看得出来。
-    #[test]
-    fn every_look_has_its_own_colors() {
+        // 每种外观的配色：悬停、按下、禁用都看得出来。
         let theme = Theme::light();
         let spec = ButtonSpec::new("保存");
         let rest = colors_of(&spec, &theme, 0.0, 0.0, false);
@@ -537,11 +537,8 @@ mod tests {
             "幽灵按钮默认没有底色"
         );
         assert!(colors_of(&ghost, &theme, 1.0, 0.0, false).0.a > 0.0, "悬停时出现底色");
-    }
 
-    /// 按钮正文居中放在画布里，四周留出放大用的余量。
-    #[test]
-    fn the_body_sits_centered_inside_the_bleed() {
+        // 按钮正文居中放在画布里，四周留出放大用的余量。
         assert_eq!(
             body_rect(96.0, 28.0 + BLEED * 2.0, &metrics()),
             Rect::new(0.0, BLEED, 96.0, 28.0)
