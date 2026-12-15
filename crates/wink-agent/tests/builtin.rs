@@ -32,11 +32,8 @@ fn personas_have_unique_slugs_and_non_empty_prompts() {
     assert!(fragments[1].starts_with("# 正文质量基线"));
     assert!(fragments[2].starts_with("# 写作手艺"));
     assert!(builtin::ARBITRATION.starts_with("# 事实仲裁"));
-}
 
-/// 安装内置人格：第二次不重复写。
-#[test]
-fn install_agents_runs_once() {
+    // 安装内置人格：第二次不重复写，装进来的都是内置项。
     let fixture = Fixture::new();
     let created = builtin::install_agents(&fixture.store).unwrap();
     assert_eq!(created, builtin::personas().len());
@@ -50,11 +47,11 @@ fn install_agents_runs_once() {
     assert!(agents.iter().all(|agent| agent.is_builtin));
 }
 
-/// 每个内置技能包都能解析、调用名合法，并且能变成可安装的技能。
+/// 内置技能：每个都能解析、调用名合法、能变成可安装的技能，装进作品库后不覆盖用户改过的正文。
 #[test]
-fn every_builtin_skill_parses_and_has_a_valid_call_name() {
+fn builtin_skills_parse_install_and_keep_user_edits() {
     for def in skills() {
-        let pack = parse(def.source).unwrap();
+        let pack = parse(def.skill_source).unwrap();
         assert!(!pack.skill_meta.skill_name.is_empty());
         let call_name = wink_core::skill::call_name(&pack.skill_meta.skill_name, pack.skill_meta.call_name.as_deref());
         assert!(is_valid_call_name(&call_name), "{call_name}");
@@ -68,22 +65,17 @@ fn every_builtin_skill_parses_and_has_a_valid_call_name() {
     assert!(is_valid_call_name(&skill.call_name));
     assert!(skill.is_builtin);
     assert_eq!(skill.skill_references.len(), def.references.len());
-}
 
-/// 安装内置技能到作品库：不覆盖用户已经改过的版本。
-#[test]
-fn install_skills_fills_the_work_database_and_keeps_user_edits() {
+    // 装进作品库：全部装上；用户改过的正文再装一次不被覆盖。
     let fixture = Fixture::new();
-    let created = install_skills(&fixture.db).unwrap();
-    assert_eq!(created, skills().len());
+    assert_eq!(install_skills(&fixture.db).unwrap(), skills().len());
     assert_eq!(fixture.db.skills().unwrap().len(), skills().len());
-
-    // 用户改了其中一个的正文，再装一次不会覆盖。
     let mut installed = fixture.db.skills().unwrap().remove(0);
     installed.skill_body = "我自己写的".to_owned();
-    // 覆盖安装：内置技能也能被改，改动保留下来。
     fixture.db.install_skill(&installed, true).unwrap();
     assert_eq!(install_skills(&fixture.db).unwrap(), 0);
-    let back = fixture.db.skill(installed.id).unwrap().unwrap();
-    assert_eq!(back.skill_body, "我自己写的");
+    assert_eq!(
+        fixture.db.skill(installed.id).unwrap().unwrap().skill_body,
+        "我自己写的"
+    );
 }

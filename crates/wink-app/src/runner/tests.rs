@@ -31,9 +31,10 @@ fn message(
     }
 }
 
-/// 会话历史：只留用户与助手的正文，空消息丢掉。
+/// 会话历史：只留用户与助手的正文，空消息丢掉；工具调用与其结果成对出现，落单的连调用一起丢。
 #[test]
-fn history_keeps_user_and_assistant_messages() {
+fn history_keeps_the_conversation_and_pairs_tool_calls_with_results() {
+    // 空消息丢掉。
     let past = history(&[
         message(1, "user", MessageKind::Text, "写一段", "[]", None),
         message(2, "assistant", MessageKind::Text, "好的", "[]", None),
@@ -42,14 +43,8 @@ fn history_keeps_user_and_assistant_messages() {
     assert_eq!(past.len(), 2);
     assert_eq!(past[0].message_content, "写一段");
     assert_eq!(past[1].message_content, "好的");
-}
 
-/// 工具调用与它的结果要成对发出去。
-///
-/// 会话里存的是内部格式的工具调用（`tool_call_id` / `tool_name` / `tool_arguments`），
-/// 不是供应商线上的 `id` / `name` / `arguments`。
-#[test]
-fn tool_calls_and_their_results_travel_together() {
+    // 工具调用与结果成对发出：存的是内部格式，不是供应商线上的字段名。
     let past = history(&[
         message(1, "user", MessageKind::Text, "写一段", "[]", None),
         message(
@@ -66,14 +61,8 @@ fn tool_calls_and_their_results_travel_together() {
     assert_eq!(past[1].tool_calls[0].tool_name, "chapter_list");
     assert_eq!(past[2].message_role, wink_core::chat::ChatRole::Tool);
     assert_eq!(past[2].tool_call_id.as_deref(), Some("c1"));
-}
 
-/// 工具调用没有结果时要连它一起丢掉。
-///
-/// 用户在工具循环中途取消时，会话里可能留下一条没有结果的工具调用：
-/// 不能原样再发给供应商。
-#[test]
-fn an_unanswered_tool_call_is_dropped_with_its_result() {
+    // 没有结果的工具调用（工具循环中途取消）要连调用一起丢掉，不能原样再发给供应商。
     let past = history(&[
         message(1, "user", MessageKind::Text, "写一段", "[]", None),
         message(
@@ -132,7 +121,7 @@ fn a_responder_waits_for_the_decision_and_denies_when_the_channel_closes() {
         call_id: "c1".to_owned(),
         tool_name: "chapter_update".to_owned(),
         effect: wink_agent::tools::Effect::Write,
-        summary: "修改章节 1 的 正文".to_owned(),
+        approval_summary: "修改章节 1 的 正文".to_owned(),
         arguments: serde_json::json!({ "id": 1 }),
     };
     let worker = std::thread::spawn(move || {
@@ -154,7 +143,7 @@ fn a_responder_waits_for_the_decision_and_denies_when_the_channel_closes() {
         call_id: "c2".to_owned(),
         tool_name: "chapter_update".to_owned(),
         effect: wink_agent::tools::Effect::Write,
-        summary: String::new(),
+        approval_summary: String::new(),
         arguments: serde_json::Value::Null,
     };
     let mut responder = ChannelResponder;

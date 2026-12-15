@@ -299,7 +299,7 @@ fn run_one_call(
             call_id: call.tool_call_id.clone(),
             tool_name: call.tool_name.clone(),
             effect: def.effect,
-            summary: def.describe(&args),
+            approval_summary: def.describe(&args),
             arguments: args.clone(),
         };
         events(RunEvent::Approval(request.clone()));

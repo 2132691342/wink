@@ -162,17 +162,14 @@ fn sending_stores_the_user_message_and_returns_a_job() {
     assert!(workspace.send("再来".to_owned()).is_some());
     assert_eq!(workspace.session, session);
     assert_eq!(workspace.messages.len(), 2);
-}
 
-#[test]
-fn without_a_model_nothing_is_sent() {
-    let fixture = fixture();
-    let work = fixture.store.create_work("测试", "").unwrap();
-    let db = fixture.store.open_work(work.id).unwrap();
-    let work = fixture.store.work(work.id).unwrap().unwrap();
-    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
-    assert!(workspace.send("写一段".to_owned()).is_none());
-    assert!(workspace.messages.is_empty());
+    // 没有绑定模型时什么都不发。
+    let empty = fixture.store.create_work("空", "").unwrap();
+    let empty_db = fixture.store.open_work(empty.id).unwrap();
+    let empty_work = fixture.store.work(empty.id).unwrap().unwrap();
+    let mut fresh = Workspace::new(empty_work, empty_db, &fixture.store).unwrap();
+    assert!(fresh.send("写一段".to_owned()).is_none());
+    assert!(fresh.messages.is_empty());
 }
 
 #[test]
@@ -231,15 +228,8 @@ fn job_results_are_applied_to_the_session() {
     assert_eq!(workspace.messages[0].message_content, "写好了。");
     assert_eq!(workspace.messages[0].token_usage.unwrap().output_tokens, 2);
     assert_eq!(workspace.messages[1].message_kind, MessageKind::ToolResult);
-}
 
-#[test]
-fn a_failed_job_clears_the_streaming_state() {
-    let fixture = fixture();
-    let work = fixture.store.create_work("测试", "").unwrap();
-    let db = fixture.store.open_work(work.id).unwrap();
-    let work = fixture.store.work(work.id).unwrap().unwrap();
-    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+    // 任务失败：清掉流式状态，别让半句回复留在界面上。
     workspace.streaming = "半句".to_owned();
     workspace.steps.push(("t".to_owned(), String::new(), None));
     workspace.on_job_failed(JobTag::Session(1), "网络错误");

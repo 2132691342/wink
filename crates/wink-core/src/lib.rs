@@ -14,10 +14,8 @@ pub use error::{Error, Result};
 /// 数据库里的标识：自增的 `INTEGER PRIMARY KEY`。
 pub type Id = i64;
 
-/// 改动是谁做的：写进 `created_by` 与 `updated_by`。
-///
-/// wink 没有登录，所以「谁」不是用户账号，而是改动来源：你自己、AI、导入、回滚。
-/// 编辑历史与审计字段都用这一套说法，两处对得上。
+/// 改动是谁做的：写进 `created_by` 与 `updated_by`。wink 没有登录，所以「谁」不是账号而是
+/// 改动来源：你自己、AI、导入、回滚。编辑历史与审计字段共用这一套说法，两处对得上。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Actor {
     /// 用户手动操作。

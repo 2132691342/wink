@@ -1,6 +1,4 @@
-//! SSE 流的读取。
-//!
-//! 四个协议都靠它读增量，所以这里定的是共同约定：事件怎么切、字段怎么取、
+//! SSE 流的读取。四个协议都靠它读增量，所以这里定的是共同约定：事件怎么切、字段怎么取、
 //! 取消什么时候生效、坏数据怎么报。
 
 use std::sync::atomic::AtomicBool;
@@ -29,18 +27,18 @@ fn events_split_on_blank_lines_and_keep_their_names() {
         events[0],
         SseEvent {
             event_name: String::new(),
-            data: "{\"a\":1}".to_owned()
+            event_data: "{\"a\":1}".to_owned()
         }
     );
-    assert_eq!(events[1].data, "{\"b\":2}");
+    assert_eq!(events[1].event_data, "{\"b\":2}");
 
     let events = collect("data: one\ndata: two\n");
     assert_eq!(events.len(), 1);
-    assert_eq!(events[0].data, "one\ntwo");
+    assert_eq!(events[0].event_data, "one\ntwo");
 
     let events = collect("event: content_block_delta\ndata: {\"x\":1}\n\nevent: message_stop\ndata: {}\n\n");
     assert_eq!(events[0].event_name, "content_block_delta");
-    assert_eq!(events[0].data, "{\"x\":1}");
+    assert_eq!(events[0].event_data, "{\"x\":1}");
     assert_eq!(events[1].event_name, "message_stop");
 
     assert!(collect("event: ping\n\n").is_empty(), "只有名字不算事件");
@@ -55,10 +53,10 @@ fn line_format_details_are_tolerated() {
     let events = collect(": keep-alive\r\nevent: message\r\nid: 7\r\ndata: hello\r\n\r\ndata: bye\r\n\r\n");
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].event_name, "message");
-    assert_eq!(events[0].data, "hello");
-    assert_eq!(events[1].data, "bye");
+    assert_eq!(events[0].event_data, "hello");
+    assert_eq!(events[1].event_data, "bye");
 
-    assert_eq!(collect("data:x\n\n")[0].data, "x", "冒号后没有空格也认");
+    assert_eq!(collect("data:x\n\n")[0].event_data, "x", "冒号后没有空格也认");
     assert!(collect("database: x\n\n").is_empty(), "名字像 data 的字段不是 data");
     assert!(collect("").is_empty());
     assert!(collect("\n\n\n").is_empty());

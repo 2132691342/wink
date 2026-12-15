@@ -165,6 +165,23 @@ fn approved_decisions_are_written_as_rules() {
     // 没有会话标识时无处记会话规则。
     remember(&store, ApprovalDecision::AllowSession, "chapter_create", Some(7), None).unwrap();
     assert_eq!(store.tool_permissions().unwrap().len(), 3);
+
+    // 命名空间是工具名里第一个下划线之前的那一段。
+    assert_eq!(namespace("chapter_update"), "chapter");
+    assert_eq!(namespace("story_state_add"), "story");
+    assert_eq!(namespace("web_fetch"), "web");
+    assert_eq!(namespace("nope"), "nope");
+
+    // 固定的应答者始终给同一个答复。
+    let request = ApprovalRequest {
+        call_id: "c1".to_owned(),
+        tool_name: "chapter_update".to_owned(),
+        effect: Effect::Write,
+        approval_summary: "修改章节 1 的 正文".to_owned(),
+        arguments: serde_json::json!({ "id": 1 }),
+    };
+    assert!(Fixed(ApprovalDecision::AllowOnce).ask(&request).allowed());
+    assert!(!Fixed(ApprovalDecision::Deny).ask(&request).allowed());
 }
 
 /// 把审批决定写成规则。
@@ -176,23 +193,4 @@ fn remember(
     session_id: Option<Id>,
 ) -> wink_agent::Result<()> {
     wink_agent::permission::remember(store, decision, tool_name, work_id, session_id)
-}
-
-/// 命名空间是工具名里第一个下划线之前的那一段；固定的应答者始终给同一个答复。
-#[test]
-fn namespaces_and_fixed_responders_behave() {
-    assert_eq!(namespace("chapter_update"), "chapter");
-    assert_eq!(namespace("story_state_add"), "story");
-    assert_eq!(namespace("web_fetch"), "web");
-    assert_eq!(namespace("nope"), "nope");
-
-    let request = ApprovalRequest {
-        call_id: "c1".to_owned(),
-        tool_name: "chapter_update".to_owned(),
-        effect: Effect::Write,
-        summary: "修改章节 1 的 正文".to_owned(),
-        arguments: serde_json::json!({ "id": 1 }),
-    };
-    assert!(Fixed(ApprovalDecision::AllowOnce).ask(&request).allowed());
-    assert!(!Fixed(ApprovalDecision::Deny).ask(&request).allowed());
 }

@@ -30,10 +30,8 @@ pub use state::{Nav, Workspace};
 #[cfg(test)]
 mod tests;
 
-/// 画出工作区：导航、主区、AI 面板。
-///
-/// 工作区在绘制期间从 `Wink` 里取出来（`App::ui` 每帧都要完整地借用 `Wink`），
-/// 画完再放回去。
+/// 画出工作区：导航、主区、AI 面板。工作区在绘制期间从 `Wink` 里取出来再放回去，
+/// 因为 `App::ui` 每帧都要完整地借用 `Wink`。
 pub fn show(app: &mut Wink, ui: &mut Ui<'_>) {
     let Some(mut workspace) = app.workspace.take() else {
         return;

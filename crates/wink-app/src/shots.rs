@@ -143,9 +143,7 @@ fn shots() -> Vec<Shot> {
 }
 
 /// 把各界面渲染到 `out` 目录。`dark` 为真时用深色主题。
-///
 /// # Errors
-///
 /// 临时存储无法创建，或图片无法写入。
 pub fn capture(out: &Path, dark: bool) -> Result<Vec<PathBuf>, String> {
     std::fs::create_dir_all(out).map_err(|error| format!("{}：{error}", out.display()))?;
@@ -451,18 +449,27 @@ fn seed(app: &mut Wink) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// 像素从 BGRA 拆成 RGBA。
-    #[test]
-    fn pixels_are_unpacked_as_rgba() {
-        let rgba = unpack(&[0xff11_2233, 0x0044_5566]);
-        assert_eq!(rgba, [0x11, 0x22, 0x33, 0xff, 0x44, 0x55, 0x66, 0x00]);
-    }
-
-    /// 每个界面都能离屏渲染成一张图。
+    /// 离屏渲染：每个界面都能画成 PNG；像素按 BGRA 拆；两套主题用同一套靛蓝主色。
     ///
     /// 这是唯一能检查「界面真的画出来了」的办法：没有显示器时也能跑。
     #[test]
-    fn every_screen_renders_to_a_png() {
+    fn every_screen_renders_to_a_png_with_the_indigo_palette() {
+        // 像素从 BGRA 拆成 RGBA。
+        let rgba = unpack(&[0xff11_2233, 0x0044_5566]);
+        assert_eq!(rgba, [0x11, 0x22, 0x33, 0xff, 0x44, 0x55, 0x66, 0x00]);
+
+        // 两套主题：主色、底色与前景色都要分得开。
+        let (light, dark) = crate::Wink::themes();
+        assert_eq!(light.accent, cpui::Color::hex(0x6366f1));
+        assert_eq!(light.accent_hover, cpui::Color::hex(0x818cf8));
+        assert_eq!(light.background, cpui::Color::hex(0xf8fafc));
+        assert_eq!(light.foreground, cpui::Color::hex(0x1e293b));
+        assert_eq!(dark.accent, cpui::Color::hex(0x818cf8));
+        assert_eq!(dark.background, cpui::Color::hex(0x0f172a));
+        assert_eq!(dark.foreground, cpui::Color::hex(0xf1f5f9));
+        assert!(light.muted != dark.muted, "两种主题的次要底色不同");
+
+        // 每个界面都画出一张像样的 PNG。
         let out = std::env::temp_dir().join(format!("wink-shots-test-{}", std::process::id()));
         let paths = capture(&out, false).unwrap();
         assert_eq!(paths.len(), shots().len());
@@ -477,19 +484,5 @@ mod tests {
             assert!(bytes.len() > 2_000, "{} 太小，像是没有画出内容", path.display());
         }
         let _ = std::fs::remove_dir_all(&out);
-    }
-
-    /// 两套主题：主色、底色与前景色都要分得开。
-    #[test]
-    fn the_two_themes_use_the_indigo_palette() {
-        let (light, dark) = crate::Wink::themes();
-        assert_eq!(light.accent, cpui::Color::hex(0x6366f1));
-        assert_eq!(light.accent_hover, cpui::Color::hex(0x818cf8));
-        assert_eq!(light.background, cpui::Color::hex(0xf8fafc));
-        assert_eq!(light.foreground, cpui::Color::hex(0x1e293b));
-        assert_eq!(dark.accent, cpui::Color::hex(0x818cf8));
-        assert_eq!(dark.background, cpui::Color::hex(0x0f172a));
-        assert_eq!(dark.foreground, cpui::Color::hex(0xf1f5f9));
-        assert!(light.muted != dark.muted, "两种主题的次要底色不同");
     }
 }

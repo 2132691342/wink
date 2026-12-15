@@ -64,7 +64,7 @@ pub(super) fn skills(app: &mut Wink, ui: &mut Ui<'_>) {
 
     ui.heading("内置技能");
     for def in builtin::skills() {
-        let pack = wink_agent::skills::parse(def.source, "builtin");
+        let pack = wink_agent::skills::parse(def.skill_source, "builtin");
         let Ok(pack) = pack else { continue };
         ui.card().gap(4).children(|ui| {
             ui.row().w_fill().gap(8).items_center().children(|ui| {

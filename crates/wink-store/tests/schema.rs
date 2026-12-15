@@ -1,7 +1,5 @@
-//! 库结构与迁移。
-//!
-//! 这是最容易出事的地方：结构写错了，用户的书就没了。所以表清单、外键级联、
-//! 唯一约束和迁移的原子性整组钉死。
+//! 库结构与迁移。这是最容易出事的地方：结构写错了，用户的书就没了。所以表清单、
+//! 外键级联、唯一约束和迁移的原子性整组钉死。
 
 use wink_store::migrate::{apply, current_version, integrity_check, migrate_global, migrate_work};
 use wink_store::schema::{GLOBAL_1, GLOBAL_V2, WORK_1, WORK_V2};

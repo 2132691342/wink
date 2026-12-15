@@ -137,7 +137,7 @@ fn a_write_tool_asks_first_and_is_refused_when_denied() {
     let approval = approval.expect("应发出审批请求");
     assert_eq!(approval.tool_name, "chapter_update");
     assert_eq!(approval.effect, Effect::Write);
-    assert_eq!(approval.summary, "修改章节 2 的 正文");
+    assert_eq!(approval.approval_summary, "修改章节 2 的 正文");
     assert_eq!(approval.arguments["chapter_id"], 2);
     assert!(events.iter().any(|event| matches!(event, RunEvent::ToolDenied { .. })));
 }

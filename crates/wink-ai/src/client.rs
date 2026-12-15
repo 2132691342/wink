@@ -105,7 +105,7 @@ impl Client {
             Protocol::OpenAi => {
                 let mut state = openai::Stream::new();
                 sse::events(reader, cancel, |event| {
-                    if let Some(value) = sse::json_data(&event.data)? {
+                    if let Some(value) = sse::json_data(&event.event_data)? {
                         openai::on_event(&mut state, &value, &mut |item| collector.push(item))?;
                     }
                     Ok(())
@@ -115,7 +115,7 @@ impl Client {
             Protocol::OpenAiResponses => {
                 let mut state = responses::Stream::new();
                 sse::events(reader, cancel, |event| {
-                    if let Some(value) = sse::json_data(&event.data)? {
+                    if let Some(value) = sse::json_data(&event.event_data)? {
                         responses::on_event(&mut state, &value, &mut |item| collector.push(item))?;
                     }
                     Ok(())
@@ -125,7 +125,7 @@ impl Client {
             Protocol::Anthropic => {
                 let mut state = anthropic::Stream::new();
                 sse::events(reader, cancel, |event| {
-                    if let Some(value) = sse::json_data(&event.data)? {
+                    if let Some(value) = sse::json_data(&event.event_data)? {
                         anthropic::on_event(&mut state, &event.event_name, &value, &mut |item| collector.push(item))?;
                     }
                     Ok(())
@@ -135,7 +135,7 @@ impl Client {
             Protocol::Gemini => {
                 let mut state = gemini::Stream::new();
                 sse::events(reader, cancel, |event| {
-                    if let Some(value) = sse::json_data(&event.data)? {
+                    if let Some(value) = sse::json_data(&event.event_data)? {
                         gemini::on_event(&mut state, &value, &mut |item| collector.push(item))?;
                     }
                     Ok(())

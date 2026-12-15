@@ -1,21 +1,74 @@
-//! 领域模型的取值约定：枚举的显示名与存储值、标签列表的互转。
-//!
-//! 这些是全局约定，一处写错，界面显示与数据库落库会同时偏掉，所以整组一起验。
+//! 跨 crate 的取值契约：对话报文、枚举标签与存储值、列表与附件的文本形态。这是
+//! `wink-ai`、`wink-agent`、`wink-store` 与界面之间的公共约定，一处写错会同时影响报文、落库与显示。
 
 use wink_core::ai::{
     AgentRole, Feature, MemoryKind, MessageKind, Permission, PermissionScope, Protocol, ReferenceKind, SessionMode,
     Slot,
 };
+use wink_core::chat::{ChatMessage, ChatRole, ReasoningEffort, ToolSpec, Usage};
 use wink_core::model::{
     ChangeSource, ChapterKind, ChapterStatus, EntityKind, ForeshadowStatus, WorkOrigin, WorkStatus,
 };
 use wink_core::{join_list, split_list};
 
-/// 每个枚举的显示名都能反查回自己，存储值用 `snake_case`。
-///
-/// 中文标签是界面上的唯一标识，改了它就等于改了整个界面；存储值则是库里的字面量。
+/// 对话报文：用量累加、工具 schema 严格、空字段不进报文、四种角色固定。
 #[test]
-fn every_enum_round_trips_through_its_label_and_key() {
+fn the_chat_wire_format_is_stable() {
+    // 推理 token 计入累加但不计入总量（它是输出的子集）。
+    let mut total = Usage {
+        input_tokens: 10,
+        output_tokens: 5,
+        ..Usage::default()
+    };
+    total.add(&Usage {
+        input_tokens: 1,
+        cache_read_tokens: 100,
+        reasoning_tokens: 7,
+        ..Usage::default()
+    });
+    assert_eq!(
+        total,
+        Usage {
+            input_tokens: 11,
+            output_tokens: 5,
+            cache_read_tokens: 100,
+            reasoning_tokens: 7,
+            ..Usage::default()
+        }
+    );
+    assert_eq!(total.total(), 116);
+
+    // 多余的参数一律被模型拒绝。
+    let spec = ToolSpec::object(
+        "chapter_get",
+        "读取章节",
+        &["id"],
+        serde_json::json!({ "id": { "type": "integer" } }),
+    );
+    assert_eq!(spec.tool_parameters["type"], "object");
+    assert_eq!(spec.tool_parameters["required"][0], "id");
+    assert_eq!(spec.tool_parameters["additionalProperties"], false);
+
+    // 空的可选字段不写进报文，读回来还是原来那条。
+    let json = serde_json::to_string(&ChatMessage::user("你好")).unwrap();
+    assert_eq!(json, r#"{"role":"user","content":"你好"}"#);
+    assert_eq!(
+        serde_json::from_str::<ChatMessage>(&json).unwrap(),
+        ChatMessage::user("你好")
+    );
+
+    assert_eq!(ChatMessage::user("你好").message_role, ChatRole::User);
+    assert_eq!(ChatMessage::system("你好").message_role, ChatRole::System);
+    assert_eq!(ChatMessage::assistant("你好").message_role, ChatRole::Assistant);
+    assert_eq!(
+        ChatMessage::tool("c1", "chapter_get", "内容").message_role,
+        ChatRole::Tool
+    );
+}
+
+/// 枚举的显示名与存储值：中文标签能反查回自己，落库用 `snake_case`，认不出的名字不猜。
+#[test]
+fn labels_and_keys_round_trip_and_reject_unknown_values() {
     for protocol in Protocol::ALL {
         assert_eq!(Protocol::from_label(protocol.label()), Some(protocol));
     }
@@ -83,11 +136,15 @@ fn every_enum_round_trips_through_its_label_and_key() {
     ] {
         assert_eq!(PermissionScope::from_label(scope.label()), Some(scope));
     }
+    for effort in [ReasoningEffort::Low, ReasoningEffort::Medium, ReasoningEffort::High] {
+        assert_eq!(ReasoningEffort::from_label(effort.label()), Some(effort));
+    }
 
     // 认不出来的名字一律为 None，不猜。
     assert_eq!(WorkStatus::from_label("连载中"), None);
     assert_eq!(Slot::from_key("nope"), None);
     assert_eq!(PermissionScope::from_label("nope"), None);
+    assert_eq!(ReasoningEffort::from_label("extreme"), None);
 
     // 落库用 snake_case，与界面上的中文名是两套东西。
     assert_eq!(serde_json::to_string(&WorkStatus::Completed).unwrap(), "\"completed\"");

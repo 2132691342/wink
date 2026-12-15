@@ -38,9 +38,9 @@ fn write_pack(dir: &Path, name: &str, references: &[(&str, &str)]) {
     }
 }
 
-/// 从一段文本解析出的技能包：调用名合法，坏内容被拒。
+/// 解析：调用名合法且稳定，显式给的优先，坏内容被拒。
 #[test]
-fn a_pack_gets_an_ascii_call_name_and_rejects_malformed_sources() {
+fn parsing_yields_a_stable_call_name_and_rejects_malformed_sources() {
     let pack = parse("---\nname: 章节写作\n---\n正文\n", "test").unwrap();
     assert!(pack.call_name().starts_with("skill-"), "{}", pack.call_name());
     assert_eq!(
@@ -55,6 +55,10 @@ fn a_pack_gets_an_ascii_call_name_and_rejects_malformed_sources() {
     // 坏内容被拒。
     assert!(parse("没有 frontmatter", "test").is_err());
     assert!(parse("---\nname: A\n没有结束标记", "test").is_err());
+
+    // 来源跟着包走：导出与升级时用它说明这个技能从哪来。
+    let pack: Pack = parse("---\nname: A\n---\n正文\n", "本地目录").unwrap();
+    assert_eq!(pack.skill_source, "本地目录");
 }
 
 /// 从目录读入技能包，连附件一起读；没有 `SKILL.md` 报错；超过 1 MB 的附件被拒。
@@ -201,11 +205,4 @@ fn git_urls_are_parsed_for_every_supported_host() {
     assert!(GitLocation::parse("https://example.com/owner/repo").is_err());
     assert!(GitLocation::parse("不是地址").is_err());
     assert!(GitLocation::parse("https://github.com/owner").is_err());
-}
-
-/// 技能包的类型在模块里是公开的。
-#[test]
-fn a_pack_carries_its_source() {
-    let pack: Pack = parse("---\nname: A\n---\n正文\n", "本地目录").unwrap();
-    assert_eq!(pack.source, "本地目录");
 }

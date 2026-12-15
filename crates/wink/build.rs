@@ -1,7 +1,5 @@
-//! 把应用图标嵌进 Windows 可执行文件。
-//!
-//! 只在 Windows 上做：其他平台的图标由桌面环境从 `.desktop` 文件或包元数据里读。
-//! 资源用 `winres` 编译，所以需要先把它加进构建依赖。
+//! 把应用图标嵌进 Windows 可执行文件。只在 Windows 上做：其他平台的图标由桌面环境从
+//! `.desktop` 文件或包元数据里读。资源用 `winres` 编译，所以要先把它加进构建依赖。
 
 fn main() {
     println!("cargo:rerun-if-changed=../../assets/wink.ico");

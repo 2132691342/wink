@@ -96,7 +96,7 @@ pub struct ApprovalRequest {
     /// 效果级别。
     pub effect: Effect,
     /// 一句话：这次调用即将做什么。
-    pub summary: String,
+    pub approval_summary: String,
     /// 完整参数（JSON）。
     pub arguments: serde_json::Value,
 }

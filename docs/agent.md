@@ -67,7 +67,7 @@ run_turn(store, work, session_id, model, provider_id, model_id, config,
 ToolDef {
     spec: ToolSpec,          // 给模型看的名字、说明、参数 schema
     effect: Effect,          // 只读 / 写入 / 删除——决定默认权限
-    summary: fn(&Value) -> String,   // 给人看的审批摘要
+    tool_summary: fn(&Value) -> String,   // 给人看的审批摘要
 }
 ```
 

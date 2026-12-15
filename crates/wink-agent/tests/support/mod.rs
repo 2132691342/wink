@@ -10,10 +10,8 @@ use wink_core::chat::{ChatMessage, ChatRequest, ChatResult, ChatRole, StreamEven
 use wink_core::model::ChapterKind;
 use wink_store::{Paths, Store, WorkDb};
 
-/// 按剧本依次回复的假模型。
-///
-/// 剧本里每一条是一次模型调用的完整回复：可以带工具调用，也可以只是一段话。
-/// 记录下收到的请求，用来检查工具白名单与系统提示。
+/// 按剧本依次回复的假模型。剧本里每一条是一次模型调用的完整回复：可以带工具调用，
+/// 也可以只是一段话。记录下收到的请求，用来检查工具白名单与系统提示。
 pub struct Scripted {
     replies: Mutex<VecDeque<ChatResult>>,
     requests: Mutex<Vec<ChatRequest>>,

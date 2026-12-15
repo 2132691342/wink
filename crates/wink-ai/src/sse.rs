@@ -13,7 +13,7 @@ pub struct SseEvent {
     /// `event:` 字段；没有时为空串。
     pub event_name: String,
     /// `data:` 之后的内容；多行 `data:` 以换行连接。
-    pub data: String,
+    pub event_data: String,
 }
 
 /// 把字节流切成行：行尾的 `\r\n` 与 `\n` 都去掉。
@@ -95,12 +95,18 @@ pub fn next_event<R: Read>(lines: &mut LineReader<R>, cancel: &AtomicBool) -> Re
             return Err(Error::Cancelled);
         }
         let Some(line) = lines.next_line()? else {
-            return Ok(data.map(|data| SseEvent { event_name, data }));
+            return Ok(data.map(|data| SseEvent {
+                event_name,
+                event_data: data,
+            }));
         };
         match parse_line(&line) {
             Line::Boundary => {
                 if let Some(data) = data.take() {
-                    return Ok(Some(SseEvent { event_name, data }));
+                    return Ok(Some(SseEvent {
+                        event_name,
+                        event_data: data,
+                    }));
                 }
                 event_name.clear();
             }

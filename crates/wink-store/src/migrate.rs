@@ -27,13 +27,9 @@ pub fn current_version(connection: &Connection) -> Result<i64> {
     Ok(version)
 }
 
-/// 执行 `migrations` 中序号大于已执行序号的脚本，返回执行的脚本数。
-///
-/// 所有待执行的脚本放在同一个事务里：迁移要么全部生效，要么全部不生效。
-/// 事务用 `Immediate` 立刻拿到写锁，并在锁内重新读一次已执行序号，
-/// 这样两个进程同时打开同一个库时，后到的那个会看到前一个已经做完，不会重复建列。
+/// 执行序号大于已执行序号的脚本，返回执行的脚本数。全部脚本在同一个事务里，要么全生效要么全不生效。
 /// # Errors
-/// 任何一条脚本失败：事务回滚，库保持原样。
+/// 任何一条脚本失败：事务回滚，库保持原样（`Immediate` 写锁保证并发打开也不会重复建列）。
 pub fn apply(connection: &Connection, migrations: &[(i64, &str)]) -> Result<usize> {
     ensure_table(connection)?;
     let current = current_version(connection)?;

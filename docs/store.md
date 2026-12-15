@@ -63,7 +63,19 @@ Store::open_work(id)      // 作品库：某一部作品的全部内容
 created_at / created_by / updated_at / updated_by / deleted_at / remark
 ```
 
-`Audit::read(row)` 一次性读出后四个，所以每张表的 `read_*` 函数不会漏字段。
+`Audit::read(row)` 一次性读出后四个，所以每张带审计列的表的 `read_*` 函数不会漏字段。
+
+**不是每张表都带这六个列。** 带全套的是有独立生命周期的业务对象：作品、集合、
+供应商、模型、智能体、章节、人物、实体、关系、伏笔、文档、技能、记忆、规则、节拍、
+大纲、故事状态、待办、灵感。其余按需要取舍：
+
+| 表 | 只有 | 为什么 |
+| --- | --- | --- |
+| `sessions` | `created_at` / `updated_at` | 会话是硬删除，没有软删可记 |
+| `messages`、`revisions`、`story_states`、`skill_revisions`、`usage_records` | `created_at` | 只追加，写入后不再修改 |
+| `skill_references` | 无 | 随技能一起整体替换 |
+| `collection_members`、`slots`、`tool_permissions` | 无 | 关联与配置，没有「谁改的」的意义 |
+| `settings`、`app_state` | 无 | 两张键值表 |
 
 `created_by` / `updated_by` 记的是**改动来源**，不是用户账号——wink 没有登录。
 取值来自 `wink_core::Actor`：

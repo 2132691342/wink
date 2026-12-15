@@ -20,21 +20,21 @@ pub struct Library {
     /// 当前选中的集合；`None` 为「全部作品」。
     pub filter: Option<Id>,
     /// 状态筛选；`None` 为全部状态。
-    pub status: Option<WorkStatus>,
+    pub filter_status: Option<WorkStatus>,
     /// 搜索词。
     pub query: String,
     /// 正在编辑的作品；`None` 表示新建。
     pub editing: Option<Id>,
     /// 编辑对话框里的书名。
-    pub title: String,
+    pub edit_title: String,
     /// 编辑对话框里的作者。
-    pub author: String,
+    pub edit_author: String,
     /// 编辑对话框里的简介。
-    pub synopsis: String,
+    pub edit_synopsis: String,
     /// 编辑对话框里的分类。
-    pub category: String,
+    pub edit_category: String,
     /// 编辑对话框里的标签（逗号分隔）。
-    pub tags: String,
+    pub edit_tags: String,
     /// 编辑对话框里的状态。
     pub edit_status: WorkStatus,
     /// 编辑对话框里的来源。
@@ -45,9 +45,7 @@ pub struct Library {
 
 impl Library {
     /// 读出全部作品与集合。
-    ///
     /// # Errors
-    ///
     /// 读取全局库失败。
     pub fn load(store: &wink_store::Store) -> Result<Library, wink_store::Error> {
         let mut library = Library::empty();
@@ -61,14 +59,14 @@ impl Library {
             works: Vec::new(),
             collections: Vec::new(),
             filter: None,
-            status: None,
+            filter_status: None,
             query: String::new(),
             editing: None,
-            title: String::new(),
-            author: String::new(),
-            synopsis: String::new(),
-            category: String::new(),
-            tags: String::new(),
+            edit_title: String::new(),
+            edit_author: String::new(),
+            edit_synopsis: String::new(),
+            edit_category: String::new(),
+            edit_tags: String::new(),
             edit_status: WorkStatus::Drafting,
             edit_origin: WorkOrigin::Original,
             new_collection: String::new(),
@@ -97,7 +95,7 @@ impl Library {
     /// 清除搜索词与状态筛选，回到「全部作品」。
     pub fn clear_filter(&mut self) {
         self.filter = None;
-        self.status = None;
+        self.filter_status = None;
         self.query.clear();
     }
 
@@ -112,7 +110,7 @@ impl Library {
                 Some(collection) => entry.collections.contains(&collection),
                 None => true,
             })
-            .filter(|entry| self.status.is_none_or(|status| entry.work.work_status == status))
+            .filter(|entry| self.filter_status.is_none_or(|status| entry.work.work_status == status))
             .filter(|entry| {
                 query.is_empty()
                     || entry.work.work_title.to_lowercase().contains(&query)
@@ -131,35 +129,33 @@ impl Library {
         match work {
             Some(work) => {
                 self.editing = Some(work.id);
-                self.title = work.work_title.clone();
-                self.author = work.author_name.clone();
-                self.synopsis = work.work_synopsis.clone();
-                self.category = work.work_category.clone();
-                self.tags = work.work_tags.join(", ");
+                self.edit_title = work.work_title.clone();
+                self.edit_author = work.author_name.clone();
+                self.edit_synopsis = work.work_synopsis.clone();
+                self.edit_category = work.work_category.clone();
+                self.edit_tags = work.work_tags.join(", ");
                 self.edit_status = work.work_status;
                 self.edit_origin = work.work_origin;
             }
             None => {
                 self.editing = Some(0);
-                self.title.clear();
-                self.author.clear();
-                self.synopsis.clear();
-                self.category.clear();
-                self.tags.clear();
+                self.edit_title.clear();
+                self.edit_author.clear();
+                self.edit_synopsis.clear();
+                self.edit_category.clear();
+                self.edit_tags.clear();
                 self.edit_status = WorkStatus::Drafting;
                 self.edit_origin = WorkOrigin::Original;
             }
         }
     }
 
-    /// 保存编辑对话框里的作品信息。返回保存后的作品。
-    ///
+    /// 保存编辑对话框里的作品信息，返回保存后的作品。
     /// # Errors
-    ///
     /// 写入全局库失败。
     pub fn save_edit(&mut self, store: &wink_store::Store) -> Result<Work, wink_store::Error> {
-        let title = self.title.trim().to_owned();
-        let author = self.author.trim().to_owned();
+        let title = self.edit_title.trim().to_owned();
+        let author = self.edit_author.trim().to_owned();
         let mut work = match self.editing {
             Some(id) if id > 0 => store
                 .work(id)?
@@ -168,9 +164,9 @@ impl Library {
         };
         work.work_title = title;
         work.author_name = author;
-        work.work_synopsis = self.synopsis.trim().to_owned();
-        work.work_category = self.category.trim().to_owned();
-        work.work_tags = split_list(&self.tags);
+        work.work_synopsis = self.edit_synopsis.trim().to_owned();
+        work.work_category = self.edit_category.trim().to_owned();
+        work.work_tags = split_list(&self.edit_tags);
         work.work_status = self.edit_status;
         work.work_origin = self.edit_origin;
         store.update_work(&work)?;
@@ -284,7 +280,7 @@ impl Library {
                                 .map(|status| (Some(status), status.label().to_owned())),
                         )
                         .collect::<Vec<_>>();
-                    ui.select(&mut app.library.status, &statuses).w(120);
+                    ui.select(&mut app.library.filter_status, &statuses).w(120);
                     if button(
                         ui,
                         "work-import",
@@ -437,16 +433,16 @@ impl Library {
                 ui.form().children(|ui| {
                     ui.field("书名")
                         .required()
-                        .children(|ui| ui.text_input(&mut app.library.title).response());
+                        .children(|ui| ui.text_input(&mut app.library.edit_title).response());
                     ui.field("作者")
-                        .children(|ui| ui.text_input(&mut app.library.author).response());
+                        .children(|ui| ui.text_input(&mut app.library.edit_author).response());
                     ui.field("分类").children(|ui| {
-                        ui.text_input(&mut app.library.category)
+                        ui.text_input(&mut app.library.edit_category)
                             .placeholder("玄幻 / 悬疑 / 都市……")
                             .response()
                     });
                     ui.field("标签").children(|ui| {
-                        ui.text_input(&mut app.library.tags)
+                        ui.text_input(&mut app.library.edit_tags)
                             .placeholder("逗号分隔，如：群像, 热血")
                             .response()
                     });
@@ -465,7 +461,7 @@ impl Library {
                         ui.select(&mut app.library.edit_origin, &options).w_fill().response()
                     });
                     ui.field("简介")
-                        .children(|ui| ui.textarea(&mut app.library.synopsis).max_rows(6).response());
+                        .children(|ui| ui.textarea(&mut app.library.edit_synopsis).max_rows(6).response());
                 });
                 ui.row().w_fill().gap(8).justify_end().children(|ui| {
                     if button(
@@ -478,7 +474,7 @@ impl Library {
                     }
                     let spec = ButtonSpec::new("保存")
                         .size(ButtonSize::Medium)
-                        .disabled(app.library.title.trim().is_empty());
+                        .disabled(app.library.edit_title.trim().is_empty());
                     if button(ui, "work-save", spec) {
                         match app.library.save_edit(&app.store) {
                             Ok(work) => {
@@ -524,7 +520,7 @@ pub struct ImportSummary {
     /// 新建的作品。
     pub work: Id,
     /// 书名（取自文件名）。
-    pub title: String,
+    pub work_title: String,
     /// 卷数。
     pub volumes: usize,
     /// 章数。
@@ -533,13 +529,8 @@ pub struct ImportSummary {
     pub words: usize,
 }
 
-/// 把一个 TXT 文件按「第 N 卷 / 第 N 章」导入为新作品。
-///
-/// 标题行以「第」开头、含「卷 / 部 / 篇」或「章 / 回 / 节」且不超过 40 个字的行；
-/// 第一个标题之前的内容归入「序章」。文件不是 UTF-8 时按有损方式解码。
-///
+/// 把 TXT 按「第 N 卷 / 第 N 章」导入为新作品，第一个标题之前归入「序章」。
 /// # Errors
-///
 /// 文件无法读取，或写入作品库失败。
 pub fn import_txt(store: &wink_store::Store, path: &std::path::Path) -> Result<ImportSummary, String> {
     use wink_core::model::ChapterKind;
@@ -616,7 +607,7 @@ pub fn import_txt(store: &wink_store::Store, path: &std::path::Path) -> Result<I
     store.refresh_word_count(work.id).map_err(|error| error.to_string())?;
     Ok(ImportSummary {
         work: work.id,
-        title,
+        work_title: title,
         volumes,
         chapters,
         words,
@@ -672,15 +663,27 @@ mod tests {
         assert_eq!(library.visible().len(), 1, "集合 0 表示未归类");
         assert_eq!(library.visible()[0].work.work_title, "雨夜");
         library.filter = None;
-        library.status = Some(WorkStatus::Completed);
+        library.filter_status = Some(WorkStatus::Completed);
         assert_eq!(library.visible().len(), 1);
-        library.status = None;
+        library.filter_status = None;
         library.query = "回响".to_owned();
         assert_eq!(library.visible().len(), 1);
         library.query = "玄幻".to_owned();
         assert_eq!(library.visible().len(), 2);
         library.query = "不存在".to_owned();
         assert!(library.visible().is_empty());
+
+        // 编辑对话框：从作品带出表单，新建时清空。
+        let work = library.works[0].work.clone();
+        library.begin_edit(Some(&work));
+        assert_eq!(library.editing, Some(work.id));
+        assert_eq!(library.edit_title, work.work_title);
+        assert_eq!(library.edit_tags, work.work_tags.join(", "));
+        assert_eq!(library.edit_status, work.work_status);
+        library.begin_edit(None);
+        assert_eq!(library.editing, Some(0));
+        assert!(library.edit_title.is_empty());
+        assert_eq!(library.edit_origin, WorkOrigin::Original);
     }
 
     /// 标题行的认法：行首是「第」加数字，行尾是卷、章、回这类词；TXT 按卷章切开。
@@ -703,7 +706,7 @@ mod tests {
         )
         .unwrap();
         let summary = import_txt(&store, &file).unwrap();
-        assert_eq!(summary.title, "剑与回响");
+        assert_eq!(summary.work_title, "剑与回响");
         assert_eq!(summary.volumes, 2);
         assert_eq!(summary.chapters, 5, "楔子、三章、一回");
         // 标题行不计：楔子 2 字，三章正文 7、5、3 字，「第一回 旧事」正文 4 字。
@@ -763,36 +766,5 @@ mod tests {
         drop(db);
         drop(store);
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn editing_fills_the_form_from_the_work_or_blanks_it() {
-        let mut library = Library::empty();
-        let work = Work {
-            id: 3,
-            work_title: "剑与回响".to_owned(),
-            author_name: "某人".to_owned(),
-            work_synopsis: "简介".to_owned(),
-            work_status: WorkStatus::Active,
-            work_origin: WorkOrigin::Fanwork,
-            work_category: "玄幻".to_owned(),
-            work_tags: vec!["群像".to_owned(), "热血".to_owned()],
-            cover_path: None,
-            word_count: 100,
-            created_at: 0,
-            created_by: String::new(),
-            updated_at: 0,
-            updated_by: String::new(),
-            deleted_at: None,
-            remark: String::new(),
-        };
-        library.begin_edit(Some(&work));
-        assert_eq!(library.editing, Some(3));
-        assert_eq!(library.tags, "群像, 热血");
-        assert_eq!(library.edit_status, WorkStatus::Active);
-        library.begin_edit(None);
-        assert_eq!(library.editing, Some(0));
-        assert!(library.title.is_empty());
-        assert_eq!(library.edit_origin, WorkOrigin::Original);
     }
 }

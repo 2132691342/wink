@@ -155,14 +155,16 @@ fn an_action_calls_the_model_once_and_returns_its_text() {
     assert_eq!(text, "改好了。");
 }
 
-/// 本地扫描能认出每一类痕迹。
-///
-/// 句子按句末标点切分，所以每一类痕迹都要放在自己那句话里。
+/// 本地扫描：每一类痕迹都认得，干净文字不误报，长句只记一次，三段式要三个长度相近且共骨架的分句。
 #[test]
-fn the_scan_finds_each_kind_of_trace() {
+fn the_scan_finds_each_kind_of_trace_and_avoids_false_positives() {
     let long = "这".repeat(80);
     let text = format!(
-        "他站了起来——然后笑了。\n与此同时，事情变得复杂起来。\n她的眼神中闪过一丝犹豫。\n值得一提的是，这一夜很长。\n{long}。"
+        "他站了起来——然后笑了。
+与此同时，事情变得复杂起来。
+她的眼神中闪过一丝犹豫。
+值得一提的是，这一夜很长。
+{long}。"
     );
     let result = scan(&text);
     let kinds: Vec<TraceKind> = result.by_kind().into_iter().map(|(kind, _)| kind).collect();
@@ -171,16 +173,13 @@ fn the_scan_finds_each_kind_of_trace() {
     assert!(kinds.contains(&TraceKind::Cliché), "{kinds:?}");
     assert!(kinds.contains(&TraceKind::LongSentence), "{kinds:?}");
     assert!(result.density() > 0);
-}
 
-/// 扫描的边界：干净文字没有痕迹；长句只记一次；三段式要三个长度相近且共骨架的分句。
-#[test]
-fn the_scan_handles_clean_text_long_sentences_and_triads() {
+    // 干净文字没有痕迹。
     let clean = scan("他推开门，走进夜里。雨落在瓦片上，一声接一声。");
     assert!(clean.traces.is_empty(), "{:?}", clean.traces);
-    let long = "这".repeat(80);
-    let result = scan(&format!("{long}。"));
-    let count = result
+
+    // 长句只记一次。
+    let count = scan(&format!("{long}。"))
         .by_kind()
         .into_iter()
         .find(|(kind, _)| *kind == TraceKind::LongSentence)
@@ -189,44 +188,27 @@ fn the_scan_handles_clean_text_long_sentences_and_triads() {
     assert_eq!(count, 1);
 
     // 三段式：恰好三个短分句，长度相近，而且共用同一个句式骨架字。
-    // 三个长度接近的分句，共用骨架字「很」。
     let triad = "他很冷，他很累，他很怕";
-    let result = scan(triad);
     assert!(
-        result
+        scan(triad)
             .by_kind()
             .into_iter()
             .any(|(kind, count)| kind == TraceKind::Triad && count > 0),
-        "{:?}",
-        result.traces
+        "共用骨架字的三个短句要认出来"
     );
-
-    // 只是三个短句、没有共同骨架的，不算。
-    let plain = "他站起来，走到门口，推开门";
-    assert!(
-        !scan(plain)
-            .by_kind()
-            .into_iter()
-            .any(|(kind, count)| kind == TraceKind::Triad && count > 0)
-    );
-
-    // 只有两个分句，也不算。
-    let pair = "他很冷，他很累";
-    assert!(
-        !scan(pair)
-            .by_kind()
-            .into_iter()
-            .any(|(kind, count)| kind == TraceKind::Triad && count > 0)
-    );
-
-    // 长度差太多，也不算。
-    let uneven = "他很冷，他很累，他在这里站了很久很久很久";
-    assert!(
-        !scan(uneven)
-            .by_kind()
-            .into_iter()
-            .any(|(kind, count)| kind == TraceKind::Triad && count > 0)
-    );
+    for plain in [
+        "他站起来，走到门口，推开门",               // 没有共同骨架
+        "他很冷，他很累",                           // 只有两个分句
+        "他很冷，他很累，他在这里站了很久很久很久", // 长度差太多
+    ] {
+        assert!(
+            !scan(plain)
+                .by_kind()
+                .into_iter()
+                .any(|(kind, count)| kind == TraceKind::Triad && count > 0),
+            "{plain} 不该算三段式"
+        );
+    }
 }
 
 /// 消痕：先扫描，再把命中的句子交给模型改写，最后再扫一次验收；干净文本只轻微顺句。

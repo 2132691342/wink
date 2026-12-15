@@ -114,10 +114,8 @@ fn source_tone(source: ChangeSource) -> cpui::Tone {
     }
 }
 
-/// Unix 毫秒转成「2026-01-02 15:04」。
-///
-/// 用的是「天 → 年月日」的整数算法（Hinnant 的 `civil_from_days`）：不引第三方日期库，
-/// 也不会有时区偏移带来的差一天。
+/// Unix 毫秒转成「2026-01-02 15:04」。用 Hinnant 的 `civil_from_days` 整数算法，
+/// 不引第三方日期库，也不会有时区偏移带来的差一天。
 pub(super) fn format_time(millis: i64) -> String {
     let seconds = millis.div_euclid(1000);
     let days = seconds.div_euclid(86_400);

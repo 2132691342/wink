@@ -19,7 +19,7 @@ pub struct Pack {
     /// 附件：（路径，内容）。
     pub references: Vec<(String, String)>,
     /// 来源说明（内置、本地路径、仓库地址）。
-    pub source: String,
+    pub skill_source: String,
 }
 
 impl Pack {
@@ -60,7 +60,7 @@ impl Pack {
             is_builtin: false,
             skill_version: self.pack.skill_meta.skill_version.unwrap_or(1),
             is_revoked: false,
-            skill_source: self.source,
+            skill_source: self.skill_source,
             created_at: now,
             created_by: String::new(),
             updated_at: now,
@@ -94,7 +94,7 @@ pub fn parse(source: &str, origin: &str) -> Result<Pack> {
     Ok(Pack {
         pack,
         references: Vec::new(),
-        source: origin.to_owned(),
+        skill_source: origin.to_owned(),
     })
 }
 

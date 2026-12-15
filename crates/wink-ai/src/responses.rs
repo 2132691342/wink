@@ -49,10 +49,8 @@ pub fn headers(
 }
 
 /// 请求体。
-///
-/// 请求体一定是 JSON 对象，所以下面的 `expect` 不会触发。
 /// # Panics
-/// 不会 panic。
+/// 不会 panic：请求体一定是 JSON 对象，`expect` 不会触发。
 pub fn body(request: &ChatRequest, stream: bool) -> Value {
     let mut input = Vec::with_capacity(request.chat_messages.len());
     for item in &request.chat_messages {

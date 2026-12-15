@@ -219,9 +219,7 @@ pub struct Workspace {
 
 impl Workspace {
     /// 打开作品 `work` 的工作区。
-    ///
     /// # Errors
-    ///
     /// 读取作品库失败。
     pub fn new(work: Work, db: WorkDb, store: &wink_store::Store) -> Result<Workspace, wink_store::Error> {
         let mut workspace = Workspace {
@@ -333,10 +331,8 @@ impl Workspace {
         self.action_result = None;
     }
 
-    /// 离开当前章节前把改动写回去。
-    ///
-    /// 只在真的脏了时才写；失败留一条提示，因为此时草稿马上就要被别的章节覆盖，
-    /// 不提醒的话用户会以为存进去了。
+    /// 离开当前章节前把改动写回去。只在真的脏了时才写；失败留一条提示，因为此时草稿
+    /// 马上就要被别的章节覆盖，不提醒的话用户会以为存进去了。
     pub fn save_before_switch(&mut self) {
         if !self.dirty() {
             return;

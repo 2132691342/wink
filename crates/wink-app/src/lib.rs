@@ -185,17 +185,15 @@ impl DeleteRequest {
 /// 顶栏上的一条提示。
 #[derive(Debug, Clone)]
 pub struct Notice {
-    /// 文字。
-    pub text: String,
+    /// 提示文字。
+    pub notice_text: String,
     /// 是否是错误。
-    pub error: bool,
+    pub notice_error: bool,
 }
 
 impl Wink {
     /// 在 `root` 打开（或创建）全部存储，返回应用状态。
-    ///
     /// # Errors
-    ///
     /// 存储目录或数据库无法创建。
     pub fn open(root: PathBuf) -> Result<Wink, OpenError> {
         let paths = Paths::new(root);
@@ -236,9 +234,7 @@ impl Wink {
     }
 
     /// 打开一个临时目录里的应用（测试与截图用）。
-    ///
     /// # Errors
-    ///
     /// 见 [`Wink::open`]。
     pub fn open_temporary() -> Result<Wink, OpenError> {
         let root = std::env::temp_dir().join(format!("wink-app-{}", wink_core::now_ms()));
@@ -246,9 +242,7 @@ impl Wink {
     }
 
     /// 打开作品 `work_id` 的工作区。
-    ///
     /// # Errors
-    ///
     /// 作品库无法打开。
     pub fn open_work(&mut self, work_id: wink_core::Id) -> Result<(), OpenError> {
         let db = self.store.open_work(work_id)?;
@@ -275,8 +269,8 @@ impl Wink {
     /// 显示一条提示：状态里留着，下一帧弹成 toast。
     pub fn notify(&mut self, text: impl Into<String>, error: bool) {
         self.notice = Some(Notice {
-            text: text.into(),
-            error,
+            notice_text: text.into(),
+            notice_error: error,
         });
         self.notice_unread = true;
     }
@@ -312,7 +306,7 @@ impl Wink {
                 self.importing = false;
                 let message = format!(
                     "已导入《{}》：{} 卷 {} 章，{} 字",
-                    summary.title, summary.volumes, summary.chapters, summary.words
+                    summary.work_title, summary.volumes, summary.chapters, summary.words
                 );
                 match self.open_work(summary.work) {
                     Ok(()) => {
@@ -380,8 +374,8 @@ impl Wink {
                 });
             // 提示不再占顶栏：新的一条弹成 toast，几秒后自己消失。
             if let Some(notice) = self.notice.clone().filter(|_| std::mem::take(&mut self.notice_unread)) {
-                let toast = ui.toast(notice.text);
-                if notice.error {
+                let toast = ui.toast(notice.notice_text);
+                if notice.notice_error {
                     toast.danger();
                 } else {
                     toast.success();
@@ -414,10 +408,8 @@ impl Wink {
         }
     }
 
-    /// 删除前的二次确认：说清楚删的是什么、能不能找回。
-    ///
-    /// 数据层是软删除，所以删错了还有机会在库里捞回来，但界面上不提供撤销，
-    /// 这里就把话说在前面，别让人一键把整本书点没了。
+    /// 删除前的二次确认：说清楚删的是什么、能不能找回。数据层是软删除，删错了还能在库里
+    /// 捞回来，但界面上不提供撤销，所以把话说在前面，别让人一键把整本书点没了。
     fn delete_confirm(app: &mut Wink, ui: &mut Ui<'_>) {
         let Some(request) = app.confirm_delete.clone() else {
             return;
@@ -539,7 +531,7 @@ impl Wink {
             return;
         };
         ui.dialog("approval").title("AI 请求执行操作").children(|ui| {
-            ui.text(format!("{}：{}", request.effect.label(), request.summary));
+            ui.text(format!("{}：{}", request.effect.label(), request.approval_summary));
             ui.text(format!("工具 {}", request.tool_name)).muted().text_sm();
             let arguments = serde_json::to_string_pretty(&request.arguments).unwrap_or_default();
             ui.scroll()
@@ -649,9 +641,7 @@ impl App for Wink {
 }
 
 /// 入口：带参数时执行对应的子命令，否则启动图形界面。
-///
 /// # Panics
-///
 /// 窗口无法创建时终止进程。
 pub fn run() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

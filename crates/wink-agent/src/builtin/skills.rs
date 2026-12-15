@@ -11,7 +11,7 @@ use crate::Result;
 #[derive(Debug, Clone, Copy)]
 pub struct BuiltinSkill {
     /// 技能正文与 frontmatter（`SKILL.md`）。
-    pub source: &'static str,
+    pub skill_source: &'static str,
     /// 附件：（路径，内容）。
     pub references: &'static [(&'static str, &'static str)],
 }
@@ -20,39 +20,39 @@ pub struct BuiltinSkill {
 pub fn skills() -> &'static [BuiltinSkill] {
     &[
         BuiltinSkill {
-            source: SETUP,
+            skill_source: SETUP,
             references: &[],
         },
         BuiltinSkill {
-            source: CHAPTER_WRITING,
+            skill_source: CHAPTER_WRITING,
             references: &[("density.md", DENSITY)],
         },
         BuiltinSkill {
-            source: CHAPTER_PLANNING,
+            skill_source: CHAPTER_PLANNING,
             references: &[("hooks.md", HOOKS)],
         },
         BuiltinSkill {
-            source: GOLDEN_THREE,
+            skill_source: GOLDEN_THREE,
             references: &[("checklist.md", GOLDEN_CHECKLIST)],
         },
         BuiltinSkill {
-            source: CHARACTER_DESIGN,
+            skill_source: CHARACTER_DESIGN,
             references: &[("archetypes.md", ARCHETYPES)],
         },
         BuiltinSkill {
-            source: WORLD_BUILDING,
+            skill_source: WORLD_BUILDING,
             references: &[("four-layers.md", FOUR_LAYERS)],
         },
         BuiltinSkill {
-            source: CONTINUITY,
+            skill_source: CONTINUITY,
             references: &[("state-pack.md", STATE_PACK)],
         },
         BuiltinSkill {
-            source: HUMANIZE,
+            skill_source: HUMANIZE,
             references: &[("traces.md", TRACES)],
         },
         BuiltinSkill {
-            source: STYLE_IMITATION,
+            skill_source: STYLE_IMITATION,
             references: &[],
         },
     ]
@@ -519,7 +519,7 @@ metadata:
 /// # Errors
 /// 内置的 `SKILL.md` 无法解析。
 pub fn skill_from(def: &BuiltinSkill) -> Result<Skill> {
-    let pack: SkillPack = wink_core::skill::parse(def.source).map_err(crate::Error::Core)?;
+    let pack: SkillPack = wink_core::skill::parse(def.skill_source).map_err(crate::Error::Core)?;
     let now = now_ms();
     let references: Vec<SkillReference> = def
         .references

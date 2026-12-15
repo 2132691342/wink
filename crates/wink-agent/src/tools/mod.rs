@@ -110,7 +110,7 @@ pub struct ToolDef {
     /// 效果级别。
     pub effect: Effect,
     /// 审批卡片上的一句话：这次调用即将做什么。
-    pub summary: fn(&Value) -> String,
+    pub tool_summary: fn(&Value) -> String,
 }
 
 impl ToolDef {
@@ -121,7 +121,7 @@ impl ToolDef {
 
     /// 这次调用的摘要。
     pub fn describe(&self, args: &Value) -> String {
-        (self.summary)(args)
+        (self.tool_summary)(args)
     }
 }
 
@@ -132,12 +132,12 @@ pub(crate) fn tool(
     effect: Effect,
     required: &[&str],
     properties: Value,
-    summary: fn(&Value) -> String,
+    tool_summary: fn(&Value) -> String,
 ) -> ToolDef {
     ToolDef {
         spec: wink_core::chat::ToolSpec::object(tool_name, tool_description, required, properties),
         effect,
-        summary,
+        tool_summary,
     }
 }
 
@@ -188,7 +188,7 @@ pub fn skill_tools(skills: &[Skill]) -> Vec<ToolDef> {
                     tool_parameters: json!({ "type": "object", "properties": {}, "required": [], "additionalProperties": false }),
                 },
                 effect: Effect::Read,
-                summary: |_| "加载技能".to_owned(),
+                tool_summary: |_| "加载技能".to_owned(),
             }
         })
         .collect()

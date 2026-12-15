@@ -155,9 +155,7 @@ pub struct Settings {
 
 impl Settings {
     /// 读出全部设置。
-    ///
     /// # Errors
-    ///
     /// 读取全局库失败。
     pub fn load(store: &wink_store::Store) -> Result<Settings, wink_store::Error> {
         let mut settings = Settings::empty();

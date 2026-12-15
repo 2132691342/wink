@@ -1,6 +1,4 @@
-//! 系统提示的组装。
-//!
-//! 提示是模型唯一的上下文来源，所以顺序与取舍都是有意定的：
+//! 系统提示的组装。提示是模型唯一的上下文来源，所以顺序与取舍都是有意定的：
 //! 人格在前、作品上下文居中、事实仲裁垫底。
 
 mod support;
@@ -216,21 +214,15 @@ fn the_overview_counts_volumes_and_written_chapters() {
     .unwrap();
     assert!(memories.contains("短句为主"));
     assert!(!memories.contains("按需读取"), "{memories}");
-}
 
-/// 工具白名单可以写具体工具名，也可以写命名空间；故事状态按新到旧列出。
-#[test]
-fn a_tool_allowlist_keeps_named_tools_and_namespaces() {
+    // 工具白名单：可以写具体工具名，也可以写命名空间；空表示全都给。
     let defs = tools::all();
     let filtered = filter_tools(defs.clone(), &["chapter".to_owned()]);
     assert!(!filtered.is_empty());
     assert!(filtered.iter().all(|def| def.spec.tool_name.starts_with("chapter_")));
-
     let filtered = filter_tools(defs.clone(), &["chapter_get".to_owned()]);
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].spec.tool_name, "chapter_get");
-
-    // 白名单为空表示全都给。
     assert_eq!(filter_tools(defs.clone(), &[]).len(), defs.len());
 
     // 故事状态按新到旧列出。
