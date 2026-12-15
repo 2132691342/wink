@@ -159,9 +159,16 @@ pub fn capture(out: &Path, dark: bool) -> Result<Vec<PathBuf>, String> {
     };
     let mut written = Vec::new();
     for shot in shots() {
+        app.confirm_delete = None;
+        app.show_settings = false;
+        app.workspace = None;
+        app.onboarding_open = false;
         (shot.setup)(&mut app);
         // 引导只该出现在它自己的那张图里：拍完就关掉。
-        app.onboarding_open = false;
+        app.onboarding_open = shot.shot_name == "01-onboarding";
+        if shot.shot_name == "01-onboarding" {
+            app.onboarding_step = crate::onboarding::Step::Provider;
+        }
         if app.show_settings {
             app.settings.reload(&app.store);
         }
@@ -442,6 +449,7 @@ fn seed(app: &mut Wink) -> Result<(), String> {
     }
     app.library.reload(&app.store);
     app.settings.reload(&app.store);
+    crate::onboarding::finish(&app.store);
     Ok(())
 }
 

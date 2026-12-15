@@ -9,6 +9,7 @@ use wink_store::Store;
 use super::{JobResult, JobResultOf, deliver, gateway, model_of};
 
 #[allow(clippy::too_many_arguments)]
+/// 执行选中文字的快捷动作。
 pub(super) fn action(
     store: &Store,
     work_id: Id,

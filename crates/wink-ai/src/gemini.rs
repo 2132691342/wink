@@ -1,6 +1,6 @@
 //! Google `Gemini` 的 `generateContent` 协议。
 //!
-//! 与 `OpenAI` 的差别：系统提示是 `systemInstruction`；消息是 `contents`，角色只有 `user` 和 `model`；工具调用参数是对象；工具结果用 `functionResponse`；流式端点是 `streamGenerateContent?alt=sse`，思考内容在 `parts[].thought` 里。
+//! 系统提示在 `systemInstruction`，消息用 `contents`，工具参数是对象，流式端点是 `streamGenerateContent?alt=sse`。
 
 use serde_json::{Value, json};
 use wink_core::chat::{ChatMessage, ChatRequest, ChatResult, ChatRole, StreamEvent, ToolCall, Usage};

@@ -5,11 +5,13 @@ use cpui::{IconName, Ui};
 use wink_core::model::EntityKind;
 
 use crate::button::{ButtonLook, ButtonSpec, button};
+use crate::ui_kit;
 
 use super::Workspace;
+use super::detail_kit::{detail_header, detail_section};
 
+/// 实体列表。
 pub(super) fn entity_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
-    let theme = ui.theme();
     let kinds: Vec<(EntityKind, &str)> = EntityKind::ALL
         .into_iter()
         .filter(|k| *k != EntityKind::Character)
@@ -19,7 +21,7 @@ pub(super) fn entity_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     if button(
         ui,
         "entity-create",
-        ButtonSpec::new("新建")
+        ButtonSpec::new("新建设定")
             .look(ButtonLook::Outline)
             .icon(IconName::Plus)
             .fill_width(),
@@ -40,36 +42,37 @@ pub(super) fn entity_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         .filter(|entity| entity.entity_kind == workspace.entity_kind)
     {
         ui.key(entity.id, |ui| {
-            ui.row()
-                .w_fill()
-                .gap(6)
-                .items_center()
-                .px(4)
-                .py(3)
-                .rounded_md()
-                .hover(|s| s.bg(theme.surface))
-                .children(|ui| {
-                    let mut pick = Some(entity.id);
-                    if ui
-                        .sidebar_item(&mut pick, Some(entity.id), &entity.entity_name)
-                        .icon(IconName::Tag)
-                        .clicked()
-                    {
-                        selected = Some(entity.id);
-                    }
-                    if button(
-                        ui,
-                        "entity-delete",
-                        ButtonSpec::new("删除设定")
-                            .icon(IconName::Trash)
-                            .look(ButtonLook::Ghost)
-                            .icon_only()
-                            .tooltip("删除设定"),
-                    ) {
-                        removed = Some(entity.id);
-                    }
-                });
+            ui.row().w_fill().gap(4).items_center().children(|ui| {
+                let mut pick = workspace.entity;
+                if ui
+                    .sidebar_item(&mut pick, Some(entity.id), &entity.entity_name)
+                    .icon(IconName::Tag)
+                    .clicked()
+                {
+                    selected = Some(entity.id);
+                }
+                if button(
+                    ui,
+                    "entity-delete",
+                    ButtonSpec::new("删除设定")
+                        .icon(IconName::Trash)
+                        .look(ButtonLook::Ghost)
+                        .icon_only()
+                        .tooltip("删除设定"),
+                ) {
+                    removed = Some(entity.id);
+                }
+            });
         });
+    }
+    if workspace
+        .entities
+        .iter()
+        .filter(|entity| entity.entity_kind == workspace.entity_kind)
+        .count()
+        == 0
+    {
+        ui.text("这个分类下还没有设定。").muted().text_sm().mx(4);
     }
     if let Some(id) = removed {
         workspace.pending_delete = Some(crate::DeleteAction::Entity(id));
@@ -77,28 +80,43 @@ pub(super) fn entity_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     workspace.entity = selected;
 }
 
+/// 实体详情。
 pub(super) fn entity_detail(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     let Some(index) = workspace
         .entity
         .and_then(|id| workspace.entities.iter().position(|e| e.id == id))
     else {
-        ui.empty("没有选中设定").description("在左侧选一项，或者新建一个。");
+        ui_kit::empty_state(
+            ui,
+            IconName::Globe,
+            "没有选中设定",
+            "在左侧选一项，或者新建一个。",
+            |_| {},
+        );
         return;
     };
     let mut entity = workspace.entities[index].clone();
     let mut changed = false;
     let mut tags = entity.entity_tags.join(", ");
-    ui.scroll().fill().p(20).gap(10).children(|ui| {
-        ui.title(&entity.entity_name);
-        ui.form().children(|ui| {
-            ui.field("名称")
-                .children(|ui| changed |= ui.text_input(&mut entity.entity_name).response().changed());
-            ui.field("一句话摘要")
-                .children(|ui| changed |= ui.text_input(&mut entity.entity_summary).response().changed());
-            ui.field("标签（逗号分隔）")
-                .children(|ui| changed |= ui.text_input(&mut tags).response().changed());
-            ui.field("详细设定")
-                .children(|ui| changed |= ui.textarea(&mut entity.entity_detail).max_rows(12).response().changed());
+    ui.scroll().fill().p(20).gap(14).children(|ui| {
+        detail_header(
+            ui,
+            IconName::Tag,
+            &entity.entity_name,
+            &format!("{} · {}", entity.entity_kind.label(), entity.entity_summary),
+            |_| {},
+        );
+        detail_section(ui, "设定内容", "名称、摘要与详细设定", |ui| {
+            ui.form().children(|ui| {
+                ui.field("名称")
+                    .children(|ui| changed |= ui.text_input(&mut entity.entity_name).response().changed());
+                ui.field("一句话摘要")
+                    .children(|ui| changed |= ui.text_input(&mut entity.entity_summary).response().changed());
+                ui.field("标签（逗号分隔）")
+                    .children(|ui| changed |= ui.text_input(&mut tags).response().changed());
+                ui.field("详细设定")
+                    .children(|ui| changed |= ui.textarea(&mut entity.entity_detail).max_rows(12).response().changed());
+            });
         });
     });
     if changed {

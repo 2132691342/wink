@@ -9,6 +9,7 @@ use super::{ChannelResponder, JobError, JobResult, JobResultOf, deliver, gateway
 use wink_store::Store;
 
 #[allow(clippy::too_many_arguments)]
+/// 跑一轮对话（工具循环）并把结果送回界面。
 pub(super) fn chat(
     store: &Store,
     work_id: Id,

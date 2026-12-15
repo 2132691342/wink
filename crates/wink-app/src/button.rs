@@ -6,7 +6,8 @@ use std::hash::Hash;
 use std::time::Duration;
 
 use cpui::{
-    Color, Font, IconName, Key, LineCap, Motion, Painter, Path, Rect, Response, Sizing, StrokeStyle, Theme, Ui, Widget,
+    Color, ColorStop, Font, GradientShape, IconName, Key, LineCap, Motion, Painter, Path, Rect, Response, Sizing,
+    StrokeStyle, Theme, Ui, Widget,
 };
 
 /// 画布比按钮每边多出的像素：放大后不顶到邻居，也不被裁掉。
@@ -21,9 +22,9 @@ const PRESS_SCALE: f32 = 0.94;
 /// 加载时缩小到原来的多少倍：一眼看得出它在忙。
 const LOADING_SCALE: f32 = 0.96;
 
-/// 状态过渡：时长（秒）与曲线。
+/// 状态过渡：时长（秒）与曲线，带一点回弹感。
 fn transition() -> Motion {
-    Motion::new(0.16)
+    Motion::new(0.18).cubic_bezier(0.2, 0.0, 0.2, 1.0)
 }
 
 /// 加载指示转一圈的时长（秒）。
@@ -373,10 +374,42 @@ fn paint(
     // 悬停时抬起：阴影出现；按下时贴回去：阴影消失。
     let lift = (metrics.hover - metrics.pressed).max(0.0);
     if lift > 0.0 && !disabled {
-        let shadow = Rect::new(rect.x, rect.y + 2.0 * lift, rect.w, rect.h);
-        painter.rounded(shadow, radius, theme.shadow.alpha(theme.shadow.a * 2.5 * lift));
+        let shadow = Rect::new(rect.x, rect.y + 2.5 * lift, rect.w, rect.h);
+        painter.rounded(shadow, radius, theme.shadow.alpha(theme.shadow.a * 3.0 * lift));
     }
-    painter.rounded(rect, radius, fill);
+    // 主操作与危险操作在悬停/按下时用渐变，颜色变化更明显。
+    let gradient = !disabled && matches!(spec.button_look, ButtonLook::Primary | ButtonLook::Danger);
+    if gradient {
+        let (top, bottom) = if spec.button_look == ButtonLook::Primary {
+            (
+                fill.mix(Color::hex(0xffffff), 0.08 + 0.06 * metrics.hover),
+                fill.mix(Color::hex(0x000000), 0.08 + 0.10 * metrics.pressed),
+            )
+        } else {
+            (
+                fill.mix(Color::hex(0xffffff), 0.06 + 0.05 * metrics.hover),
+                fill.mix(Color::hex(0x000000), 0.08 + 0.10 * metrics.pressed),
+            )
+        };
+        painter.fill_gradient(
+            rect,
+            radius,
+            GradientShape::Linear(180.0),
+            &[ColorStop::new(top, 0.0), ColorStop::new(bottom, 1.0)],
+        );
+    } else {
+        painter.rounded(rect, radius, fill);
+    }
+    // 悬停时加一圈柔和的强调色描边，一眼看得出可点。
+    if metrics.hover > 0.0 && !disabled && !spec.loading {
+        let ring_color = match spec.button_look {
+            ButtonLook::Primary | ButtonLook::Danger => Color::hex(0xffffff).alpha(0.28 * metrics.hover),
+            _ => theme.accent.alpha(0.55 * metrics.hover),
+        };
+        let mut outline = Path::new();
+        outline.rounded_rect(rect.inset(-1.0, -1.0), radius + 1.0);
+        painter.stroke_path(&outline, StrokeStyle::new(1.5), ring_color);
+    }
     if let Some(border) = border {
         let mut outline = Path::new();
         outline.rounded_rect(rect.inset(0.5, 0.5), (radius - 0.5).max(0.0));

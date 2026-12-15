@@ -49,8 +49,7 @@ fn config() -> TurnConfig {
 }
 
 /// 模型直接给答案：只发一次请求，不调工具。
-#[test]
-fn a_plain_reply_ends_the_turn() {
+fn step_a_plain_reply_ends_the_turn() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![reply("写好了。")]);
     let (output, events) = run(&fixture, &model, &config(), &mut Fixed(ApprovalDecision::Deny));
@@ -69,10 +68,8 @@ fn a_plain_reply_ends_the_turn() {
     assert_eq!(requests[0].chat_messages.len(), 1);
     assert!(!requests[0].tool_specs.is_empty());
 }
-
 /// 只读工具直接执行，结果回到模型，模型据此作答。
-#[test]
-fn a_read_tool_runs_without_asking_and_its_result_goes_back_to_the_model() {
+fn step_a_read_tool_runs_without_asking_and_its_result_goes_back_to_the_model() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![
         tool_reply(vec![("c1", "chapter_list", "{}")]),
@@ -112,10 +109,8 @@ fn a_read_tool_runs_without_asking_and_its_result_goes_back_to_the_model() {
             .any(|event| matches!(event, RunEvent::ToolEnd { ok: true, .. }))
     );
 }
-
 /// 权限三态之一：写工具先问后做，用户拒绝就什么都不改。
-#[test]
-fn a_write_tool_asks_first_and_is_refused_when_denied() {
+fn step_a_write_tool_asks_first_and_is_refused_when_denied() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![
         tool_reply(vec![(
@@ -141,10 +136,8 @@ fn a_write_tool_asks_first_and_is_refused_when_denied() {
     assert_eq!(approval.arguments["chapter_id"], 2);
     assert!(events.iter().any(|event| matches!(event, RunEvent::ToolDenied { .. })));
 }
-
 /// 权限三态之二：同意之后工具执行，作品库里真的改了，选择也记到会话里。
-#[test]
-fn an_approved_write_runs_and_the_choice_is_remembered_for_the_session() {
+fn step_an_approved_write_runs_and_the_choice_is_remembered_for_the_session() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![
         tool_reply(vec![(
@@ -163,10 +156,8 @@ fn an_approved_write_runs_and_the_choice_is_remembered_for_the_session() {
     assert_eq!(rules[0].permission_scope, wink_core::ai::PermissionScope::Session);
     assert_eq!(rules[0].permission_scope_id, Some(1));
 }
-
 /// 权限三态之三：规则直接拒绝时连审批都不发。
-#[test]
-fn a_deny_rule_skips_the_approval_entirely() {
+fn step_a_deny_rule_skips_the_approval_entirely() {
     let fixture = Fixture::new();
     fixture
         .store
@@ -192,10 +183,8 @@ fn a_deny_rule_skips_the_approval_entirely() {
     assert!(!events.iter().any(|event| matches!(event, RunEvent::Approval(_))));
     assert_eq!(fixture.db.chapter(2).unwrap().unwrap().chapter_content, "");
 }
-
 /// 工具出错不终止这一轮：结果照样回到模型，让模型自己纠正。
-#[test]
-fn tool_errors_go_back_to_the_model_instead_of_ending_the_turn() {
+fn step_tool_errors_go_back_to_the_model_instead_of_ending_the_turn() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![
         tool_reply(vec![
@@ -226,10 +215,8 @@ fn tool_errors_go_back_to_the_model_instead_of_ending_the_turn() {
         1
     );
 }
-
 /// 工具轮数上限：到顶就停，不再请求模型。
-#[test]
-fn the_loop_stops_after_the_configured_number_of_rounds() {
+fn step_the_loop_stops_after_the_configured_number_of_rounds() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![
         tool_reply(vec![("c1", "chapter_list", "{}")]),
@@ -248,10 +235,8 @@ fn the_loop_stops_after_the_configured_number_of_rounds() {
     assert_eq!(output.tools_used, ["chapter_list", "chapter_list"]);
     assert!(events.contains(&RunEvent::Finished { stop: Stop::MaxRounds }));
 }
-
 /// 取消：在下一次请求模型之前停住。
-#[test]
-fn cancellation_stops_before_the_next_model_call() {
+fn step_cancellation_stops_before_the_next_model_call() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![
         tool_reply(vec![("c1", "chapter_list", "{}")]),
@@ -282,10 +267,8 @@ fn cancellation_stops_before_the_next_model_call() {
     assert_eq!(output.stop, Stop::Cancelled);
     assert_eq!(model.requests().len(), 1);
 }
-
 /// 没有打开作品时，工具不执行，只回一句话让模型直接作答。
-#[test]
-fn without_a_work_database_tools_cannot_run() {
+fn step_without_a_work_database_tools_cannot_run() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![
         tool_reply(vec![("c1", "chapter_list", "{}")]),
@@ -310,10 +293,8 @@ fn without_a_work_database_tools_cannot_run() {
     assert_eq!(output.stop, Stop::Reply);
     assert!(output.new_messages[1].message_content.contains("没有打开的作品"));
 }
-
 /// 工具白名单：只把允许的工具报给模型。
-#[test]
-fn an_allowlist_narrows_the_tools_offered_to_the_model() {
+fn step_an_allowlist_narrows_the_tools_offered_to_the_model() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![reply("好")]);
     let config = TurnConfig {
@@ -326,10 +307,8 @@ fn an_allowlist_narrows_the_tools_offered_to_the_model() {
     assert!(tools.iter().all(|spec| spec.tool_name.starts_with("chapter_")));
     assert!(!tools.is_empty());
 }
-
 /// 装了的技能会变成工具，模型可以加载它。
-#[test]
-fn skill_tools_are_offered_when_skills_are_installed() {
+fn step_skill_tools_are_offered_when_skills_are_installed() {
     let fixture = Fixture::new();
     fixture
         .db
@@ -373,10 +352,8 @@ fn skill_tools_are_offered_when_skills_are_installed() {
             .any(|spec| spec.tool_name == "skill_chapter-writing")
     );
 }
-
 /// 每一次模型调用都记一条用量。
-#[test]
-fn usage_is_recorded_for_every_model_call() {
+fn step_usage_is_recorded_for_every_model_call() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![tool_reply(vec![("c1", "chapter_list", "{}")]), reply("完成")]);
     let mut records = Vec::new();
@@ -404,10 +381,8 @@ fn usage_is_recorded_for_every_model_call() {
     assert_eq!(records[0].usage_feature, Feature::Chat);
     assert_eq!(records[0].token_usage.input_tokens, 10);
 }
-
 /// 供应商报错时，这一轮以错误结束，不吞掉。
-#[test]
-fn a_model_error_is_reported() {
+fn step_a_model_error_is_reported() {
     let fixture = Fixture::new();
     let model = Scripted::new(vec![reply("x")]).failing_after(0);
     let (output, _) = run(&fixture, &model, &config(), &mut Fixed(ApprovalDecision::Deny));
@@ -415,4 +390,21 @@ fn a_model_error_is_reported() {
         output,
         Err(wink_agent::Error::Core(wink_core::Error::Provider(_)))
     ));
+}
+/// 工具循环主链路：普通回复、只读工具、写入审批三态、错误回传、轮数上限、取消、无作品、白名单、技能工具、用量与模型错误。
+#[test]
+fn tool_loop_covers_stop_paths_and_permission_branches() {
+    step_a_plain_reply_ends_the_turn();
+    step_a_read_tool_runs_without_asking_and_its_result_goes_back_to_the_model();
+    step_a_write_tool_asks_first_and_is_refused_when_denied();
+    step_an_approved_write_runs_and_the_choice_is_remembered_for_the_session();
+    step_a_deny_rule_skips_the_approval_entirely();
+    step_tool_errors_go_back_to_the_model_instead_of_ending_the_turn();
+    step_the_loop_stops_after_the_configured_number_of_rounds();
+    step_cancellation_stops_before_the_next_model_call();
+    step_without_a_work_database_tools_cannot_run();
+    step_an_allowlist_narrows_the_tools_offered_to_the_model();
+    step_skill_tools_are_offered_when_skills_are_installed();
+    step_usage_is_recorded_for_every_model_call();
+    step_a_model_error_is_reported();
 }

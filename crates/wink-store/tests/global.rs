@@ -1,5 +1,4 @@
-//! 全局库：作品与集合、供应商与模型、智能体、工具权限、用量、设置。全局库存的是「跨作品」
-//! 的东西：书架本身、模型供应商、人格、权限规则。这里测的是这些数据怎么落库、怎么互相影响。
+//! 全局库与库结构：表清单、约束、迁移，以及作品、集合、供应商、槽位、智能体、权限与用量。
 
 mod support;
 
@@ -11,12 +10,227 @@ use wink_core::ai::{
 };
 use wink_core::chat::Usage;
 use wink_core::model::{WorkOrigin, WorkStatus};
+use wink_store::migrate::{apply, current_version, integrity_check, migrate_global, migrate_work};
+use wink_store::schema::{GLOBAL_1, GLOBAL_V2, WORK_1, WORK_V2};
 
-/// 作品的一生：建库 → 改名改状态 → 软删 → 删库文件。
-///
+/// 执行一批迁移脚本。
+fn run(connection: &rusqlite::Connection, migrations: &[(i64, &str)]) {
+    for (_, sql) in migrations {
+        connection.execute_batch(sql).unwrap();
+    }
+}
+
+/// 全部表名。
+fn tables(connection: &rusqlite::Connection) -> Vec<String> {
+    let mut statement = connection
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .unwrap();
+    statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+}
+
+/// 某张表的全部列名。
+fn columns(connection: &rusqlite::Connection, table_name: &str) -> Vec<String> {
+    let mut statement = connection
+        .prepare(&format!(
+            "SELECT name FROM pragma_table_info('{table_name}') ORDER BY cid"
+        ))
+        .unwrap();
+    statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+}
+
+/// 两个库的建表脚本覆盖各自需要的全部表；第二版迁移给每张表补上审计与软删的列。
+fn step_both_schemas_create_every_table_with_audit_columns() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    run(&connection, &[(1, GLOBAL_1), (2, GLOBAL_V2)]);
+    let global_tables = tables(&connection);
+    for expected in [
+        "works",
+        "collections",
+        "collection_members",
+        "providers",
+        "models",
+        "slots",
+        "agents",
+        "tool_permissions",
+        "usage_records",
+        "settings",
+        "app_state",
+    ] {
+        assert!(
+            global_tables.iter().any(|table_name| table_name == expected),
+            "全局库缺少表 {expected}：{global_tables:?}"
+        );
+    }
+    for table_name in ["works", "collections", "providers", "models", "agents"] {
+        let found = columns(&connection, table_name);
+        for expected in [
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by",
+            "deleted_at",
+            "remark",
+        ] {
+            assert!(
+                found.iter().any(|column| column == expected),
+                "{table_name} 缺少 {expected}：{found:?}"
+            );
+        }
+    }
+
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    run(&connection, &[(1, WORK_1), (2, WORK_V2)]);
+    let work_tables = tables(&connection);
+    for expected in [
+        "outline",
+        "beats",
+        "chapters",
+        "characters",
+        "entities",
+        "relations",
+        "foreshadowings",
+        "documents",
+        "revisions",
+        "story_states",
+        "sessions",
+        "messages",
+        "agent_rules",
+        "skills",
+        "skill_references",
+        "skill_revisions",
+        "memories",
+        "tasks",
+        "tips",
+    ] {
+        assert!(
+            work_tables.iter().any(|table_name| table_name == expected),
+            "作品库缺少表 {expected}：{work_tables:?}"
+        );
+    }
+    for table_name in [
+        "chapters",
+        "characters",
+        "entities",
+        "relations",
+        "foreshadowings",
+        "documents",
+        "skills",
+        "memories",
+        "tasks",
+        "agent_rules",
+    ] {
+        let found = columns(&connection, table_name);
+        for expected in [
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by",
+            "deleted_at",
+            "remark",
+        ] {
+            assert!(
+                found.iter().any(|column| column == expected),
+                "{table_name} 缺少 {expected}：{found:?}"
+            );
+        }
+    }
+}
+/// 约束真的生效：删卷级联删子章与版本记录，作品内的调用名不能重复。
+fn step_foreign_keys_cascade_and_call_names_stay_unique() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    connection.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+    run(&connection, &[(1, WORK_1)]);
+    connection
+        .execute(
+            "INSERT INTO chapters (id, chapter_title, created_at, updated_at) VALUES (1, '卷', 0, 0)",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO chapters (id, parent_id, chapter_title, created_at, updated_at) VALUES (2, 1, '章', 0, 0)",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO revisions (chapter_id, revision_content, created_at) VALUES (2, '正文', 0)",
+            [],
+        )
+        .unwrap();
+    connection.execute("DELETE FROM chapters WHERE id = 1", []).unwrap();
+    let chapters: i64 = connection
+        .query_row("SELECT COUNT(*) FROM chapters", [], |r| r.get(0))
+        .unwrap();
+    let revisions: i64 = connection
+        .query_row("SELECT COUNT(*) FROM revisions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!((chapters, revisions), (0, 0), "删卷要连带删子章与版本");
+
+    let insert = "INSERT INTO skills (call_name, skill_name, created_at, updated_at) VALUES ('a', 'A', 0, 0)";
+    connection.execute(insert, []).unwrap();
+    assert!(connection.execute(insert, []).is_err(), "调用名要唯一");
+}
+/// 迁移的原子性与幂等：一条脚本失败整个事务回滚；跑过的序号不再跑，按序执行。
+fn step_migrations_are_atomic_ordered_and_idempotent() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let failing = [
+        (1, "CREATE TABLE a (id INTEGER);"),
+        (2, "CREATE TABLE b (id INTEGER); SYNTAX ERROR"),
+    ];
+    assert!(apply(&connection, &failing).is_err());
+    assert_eq!(current_version(&connection).unwrap(), 0);
+    for table_name in ["a", "b"] {
+        let exists: Option<String> = connection
+            .query_row("SELECT name FROM sqlite_master WHERE name = ?1", [table_name], |row| {
+                row.get(0)
+            })
+            .ok();
+        assert_eq!(exists, None, "表 {table_name} 不该留下");
+    }
+
+    assert_eq!(migrate_global(&connection).unwrap(), 2);
+    assert_eq!(current_version(&connection).unwrap(), 2);
+    assert_eq!(migrate_global(&connection).unwrap(), 0, "跑过的不再跑");
+    assert_eq!(integrity_check(&connection).unwrap(), "ok");
+
+    // 已有库补跑更大的序号，旧脚本重放也不出错。
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    apply(&connection, &[(1, "CREATE TABLE a (id INTEGER);")]).unwrap();
+    apply(
+        &connection,
+        &[
+            (1, "CREATE TABLE a (id INTEGER);"),
+            (2, "ALTER TABLE a ADD COLUMN work_title TEXT;"),
+        ],
+    )
+    .unwrap();
+    connection
+        .execute("INSERT INTO a (id, work_title) VALUES (1, 'x')", [])
+        .unwrap();
+    assert_eq!(current_version(&connection).unwrap(), 2);
+
+    // 全局库与作品库各记各的序号，同一个文件里也不冲突。
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    migrate_global(&connection).unwrap();
+    migrate_work(&connection).unwrap();
+    let global_only: i64 = connection
+        .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'works'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(global_only, 1);
+}
 /// 作品是「全局库一行 + 作品库一个文件」两样东西，删除时两样都要处理。
-#[test]
-fn a_work_is_created_updated_and_deleted_with_its_database() {
+fn step_a_work_is_created_updated_and_deleted_with_its_database() {
     let store = TempStore::new("work");
     let work = store.create_work("  剑与回响  ", " 作者 ").unwrap();
     assert_eq!(work.work_title, "剑与回响");
@@ -48,10 +262,8 @@ fn a_work_is_created_updated_and_deleted_with_its_database() {
     assert!(!path.exists());
     assert!(store.open_work(work.id).is_err());
 }
-
 /// 书架的筛选：按状态、按集合；设置与应用状态是两套同构的键值表。
-#[test]
-fn works_are_filtered_by_status_and_collection() {
+fn step_works_are_filtered_by_status_and_collection() {
     let store = TempStore::new("filter");
     let a = store.create_work("A", "").unwrap();
     let b = store.create_work("B", "").unwrap();
@@ -93,12 +305,8 @@ fn works_are_filtered_by_status_and_collection() {
     assert_eq!(store.state("last_work").unwrap().as_deref(), Some("7"));
     assert_eq!(store.state("missing").unwrap(), None);
 }
-
-/// 供应商 → 模型 → 用途槽位：一条链走通。
-///
 /// 槽位的回退链是这里的关键：没绑的槽位跟随主对话，停用的槽位也算没绑。
-#[test]
-fn providers_models_and_slots_round_trip() {
+fn step_providers_models_and_slots_round_trip() {
     let store = TempStore::new("provider");
     let provider = store
         .create_provider("DeepSeek", Protocol::OpenAi, "https://api.deepseek.com/v1", "sk-1")
@@ -149,10 +357,8 @@ fn providers_models_and_slots_round_trip() {
     assert!(store.models().unwrap().is_empty());
     assert_eq!(store.resolve_slot(Slot::Chat).unwrap(), None);
 }
-
 /// 智能体的两层覆盖：作品级的同名条目盖住全局条目。
-#[test]
-fn agents_overlay_work_scope_on_global_scope() {
+fn step_agents_overlay_work_scope_on_global_scope() {
     let store = TempStore::new("agent");
     let mut global = Agent {
         id: 0,
@@ -229,11 +435,8 @@ fn agents_overlay_work_scope_on_global_scope() {
     assert!(for_work.iter().any(|agent| agent.id == global.id));
     store.delete_agent(custom.id).unwrap();
 }
-
-/// 权限规则按「工具 + 动作 + 范围」定位，同键则替换。最要紧的是替换语义：复合主键里有
 /// 可空列，NULL 不参与唯一性判定，所以删除时要用 `IS` 匹配。
-#[test]
-fn tool_permissions_are_replaced_per_tool_action_and_scope() {
+fn step_tool_permissions_are_replaced_per_tool_action_and_scope() {
     let store = TempStore::new("permission");
     let global = ToolPermission {
         tool_name: "chapters".to_owned(),
@@ -276,10 +479,8 @@ fn tool_permissions_are_replaced_per_tool_action_and_scope() {
         .unwrap();
     assert_eq!(store.tool_permissions().unwrap().len(), 1);
 }
-
 /// 用量按功能汇总，时间早于起点的记录不算。
-#[test]
-fn usage_is_summarized_by_feature() {
+fn step_usage_is_summarized_by_feature() {
     let store = TempStore::new("usage");
     let record = |usage_feature: Feature, created_at: i64| UsageRecord {
         id: 0,
@@ -311,4 +512,32 @@ fn usage_is_summarized_by_feature() {
         .find(|(usage_feature, _, _)| *usage_feature == Feature::Chat)
         .unwrap();
     assert_eq!(chat.1, 2);
+}
+/// 库结构、约束与迁移：表清单、审计列、外键级联、唯一约束、迁移原子性与幂等。
+#[test]
+fn schema_constraints_and_migrations_hold() {
+    step_both_schemas_create_every_table_with_audit_columns();
+    step_foreign_keys_cascade_and_call_names_stay_unique();
+    step_migrations_are_atomic_ordered_and_idempotent();
+}
+
+/// 作品与书架集合：建库、改名、软删、筛选、集合与键值表。
+#[test]
+fn works_collections_and_settings_flow() {
+    step_a_work_is_created_updated_and_deleted_with_its_database();
+    step_works_are_filtered_by_status_and_collection();
+}
+
+/// 供应商、模型、用途槽位与用量汇总。
+#[test]
+fn providers_models_slots_and_usage_flow() {
+    step_providers_models_and_slots_round_trip();
+    step_usage_is_summarized_by_feature();
+}
+
+/// 智能体两层覆盖与工具权限替换语义。
+#[test]
+fn agents_and_permissions_flow() {
+    step_agents_overlay_work_scope_on_global_scope();
+    step_tool_permissions_are_replaced_per_tool_action_and_scope();
 }

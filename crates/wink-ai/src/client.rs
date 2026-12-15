@@ -1,6 +1,6 @@
 //! 统一的客户端：按供应商的协议发出请求，读取流式响应。
 //!
-//! [`Client::chat`] 发一次流式对话请求，把增量交给回调并返回拼好的完整回复；[`Client::models`] 拉取模型列表；取消标志由调用方持有，置位后读取在下一条 SSE 事件处停止。
+//! [`Client::chat`] 流式请求并返回完整回复；[`Client::models`] 拉取模型列表；取消标志置位即停。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;

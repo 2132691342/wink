@@ -17,6 +17,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     )]
 }
 
+/// 抓取网页并转成纯文本，需先允许联网。
 pub(crate) fn web_fetch(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     if !ctx.allow_web {
         return Err(ToolError::Denied);

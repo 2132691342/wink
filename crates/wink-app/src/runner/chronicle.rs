@@ -9,6 +9,7 @@ use wink_store::Store;
 
 use super::{ChannelResponder, JobError, JobResult, JobResultOf, deliver, gateway, model_of};
 
+/// 章节定稿后的写后事实提取。
 pub(super) fn chronicle(store: &Store, work_id: Id, chapter: Id, model_id: Id, cancel: &AtomicBool) -> JobResultOf<()> {
     let db = store.open_work(work_id)?;
     let model = model_of(store, model_id)?;

@@ -55,8 +55,7 @@ fn sample_skill() -> Skill {
 }
 
 /// 工具清单本身要自洽：名字唯一、都有说明、默认权限按效果分。
-#[test]
-fn the_tool_registry_is_consistent() {
+fn step_the_tool_registry_is_consistent() {
     let tools = all();
     let mut tool_names: Vec<&str> = tools.iter().map(ToolDef::tool_name).collect();
     tool_names.sort_unstable();
@@ -87,12 +86,8 @@ fn the_tool_registry_is_consistent() {
         }
     }
 }
-
-/// 章节的整条链路：建卷建章、改正文留快照、偏移分页读、回滚、删卷级联。
-///
 /// 父子关系要检查：章不能没有卷，卷不能套在章里；参数不合法要拒绝。
-#[test]
-fn chapters_round_trip_and_validate_their_arguments() {
+fn step_chapters_round_trip_and_validate_their_arguments() {
     let fixture = Fixture::empty();
     let volume = call_tool(
         &fixture,
@@ -220,10 +215,8 @@ fn chapters_round_trip_and_validate_their_arguments() {
     .unwrap_err();
     assert!(matches!(error, ToolError::Invalid(reason) if reason.contains("卷不能")));
 }
-
 /// 大纲与节拍：单行大纲 + 按时间排的节拍，改不存在的节拍报 `NotFound`。
-#[test]
-fn outline_and_beats_round_trip() {
+fn step_outline_and_beats_round_trip() {
     let fixture = Fixture::new();
     let empty = call_tool(&fixture, "outline_get", json!({})).unwrap();
     assert_eq!(empty["outline"]["outline_premise"], "");
@@ -262,11 +255,8 @@ fn outline_and_beats_round_trip() {
     .unwrap_err();
     assert!(matches!(error, ToolError::NotFound(_)));
 }
-
-/// 资料库：人物档案、实体、关系、伏笔、文档各自的读写与校验。人物档案整份原样存取，
 /// 不认识的字段与类型不对的字段都拒绝；关系带上依据与证据，指向不存在的实体被拒。
-#[test]
-fn the_library_holds_profiles_entities_relations_foreshadowings_and_documents() {
+fn step_the_library_holds_profiles_entities_relations_foreshadowings_and_documents() {
     let fixture = Fixture::new();
 
     // 人物档案。
@@ -507,12 +497,8 @@ fn the_library_holds_profiles_entities_relations_foreshadowings_and_documents() 
         0
     );
 }
-
-/// 挂在作品上的杂项：故事状态、规则、记忆、待办、灵感。
-///
 /// 记忆重复的与空的都不存，枚举写错要拒绝。
-#[test]
-fn story_state_memories_tasks_and_tips_round_trip() {
+fn step_story_state_memories_tasks_and_tips_round_trip() {
     let fixture = Fixture::new();
     let added = call_tool(
         &fixture,
@@ -591,10 +577,8 @@ fn story_state_memories_tasks_and_tips_round_trip() {
     call_tool(&fixture, "tip_create", json!({ "tip_content": "雨夜追车" })).unwrap();
     assert_eq!(fixture.db.tips().unwrap().len(), 1);
 }
-
 /// 技能：列出来、加载正文、按需读附件；停用或撤销的技能不给工具、也加载不了。
-#[test]
-fn skills_are_loaded_on_demand_and_disabled_ones_are_refused() {
+fn step_skills_are_loaded_on_demand_and_disabled_ones_are_refused() {
     let fixture = Fixture::new();
     fixture.db.install_skill(&sample_skill(), true).unwrap();
     let list = call_tool(&fixture, "skill_list", json!({})).unwrap();
@@ -646,12 +630,8 @@ fn skills_are_loaded_on_demand_and_disabled_ones_are_refused() {
     fixture.db.set_skill_state(installed.id, true, false).unwrap();
     assert!(call_tool(&fixture, "skill_chapter-writing", json!({})).is_ok());
 }
-
-/// 参数与联网：不认识的工具、缺参数、类型不对都报错；抓网页要先允许且只支持 http(s)。
-///
 /// 审批摘要要说清楚要动什么：对象与字段都点出来。
-#[test]
-fn arguments_are_validated_and_summaries_name_the_target() {
+fn step_arguments_are_validated_and_summaries_name_the_target() {
     let fixture = Fixture::new();
     let ctx = ToolContext {
         store: &fixture.store,
@@ -704,4 +684,25 @@ fn arguments_are_validated_and_summaries_name_the_target() {
     let long = find("memory_add").unwrap();
     let summary = long.describe(&json!({ "memory_content": "很".repeat(100) }));
     assert_eq!(summary.chars().count(), "记一条记忆：".chars().count() + 41);
+}
+/// 工具注册表与参数校验、联网限制、审批摘要。
+#[test]
+fn tool_registry_arguments_and_summaries_hold() {
+    step_the_tool_registry_is_consistent();
+    step_arguments_are_validated_and_summaries_name_the_target();
+}
+
+/// 章节工具链路：建卷建章、改正文留快照、分页读、回滚、删卷级联与父子校验。
+#[test]
+fn chapter_tools_round_trip() {
+    step_chapters_round_trip_and_validate_their_arguments();
+}
+
+/// 大纲节拍、资料库（人物/实体/关系/伏笔/文档）、杂项（故事状态/记忆/待办/灵感）与技能工具。
+#[test]
+fn story_world_misc_and_skill_tools_round_trip() {
+    step_outline_and_beats_round_trip();
+    step_the_library_holds_profiles_entities_relations_foreshadowings_and_documents();
+    step_story_state_memories_tasks_and_tips_round_trip();
+    step_skills_are_loaded_on_demand_and_disabled_ones_are_refused();
 }

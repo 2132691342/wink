@@ -1,6 +1,6 @@
 //! `OpenAI` Responses 协议（`/responses`）。
 //!
-//! 与 Chat Completions 的差别：请求是 `input` 数组；工具调用是 `function_call` 项，参数是字符串；工具结果用 `function_call_output` 项；思考内容在 `reasoning` 项的 `summary` 里；流里的事件带 `type`（`response.output_text.delta` 等）。
+//! 请求用 `input` 数组，工具调用是 `function_call` 项，工具结果是 `function_call_output` 项，流事件带 `type`。
 
 use serde_json::{Value, json};
 use wink_core::chat::{ChatMessage, ChatRequest, ChatResult, ChatRole, StreamEvent, ToolCall, Usage};

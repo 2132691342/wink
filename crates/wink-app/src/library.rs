@@ -1,14 +1,16 @@
 //! 书架：作品与集合。
 //!
-//! 左侧是集合（全部作品、未归类、各个集合），右侧是作品卡片。
+//! 左侧是集合（全部作品、未归类、各个集合），右侧是概览统计、筛选工具条与作品卡片。
 
-use cpui::{Align, IconName, Sizing, Ui};
+use cpui::{IconName, Style, Ui};
 
 use wink_core::model::{Work, WorkOrigin, WorkStatus};
 use wink_core::{Id, split_list};
 
 use crate::button::{ButtonLook, ButtonSize, ButtonSpec, button};
 use crate::settings;
+use crate::theme::{accent_tint, card_shadow};
+use crate::ui_kit;
 use crate::{Wink, WorkEntry};
 
 /// 书架的状态。
@@ -86,7 +88,7 @@ impl Library {
         self.collections = store.collections().unwrap_or_default();
         if self
             .filter
-            .is_some_and(|id| !self.collections.iter().any(|collection| collection.id == id))
+            .is_some_and(|id| id != 0 && !self.collections.iter().any(|collection| collection.id == id))
         {
             self.filter = None;
         }
@@ -178,40 +180,85 @@ impl Library {
     /// 画出书架。
     pub fn show(app: &mut Wink, ui: &mut Ui<'_>) {
         let theme = ui.theme();
-        ui.row().fill().items_stretch().children(|ui| {
-            // 集合
-            ui.column().w(220).p(12).gap(4).bg(theme.muted).children(|ui| {
+        ui.row().fill().items_stretch().bg(theme.background).children(|ui| {
+            Self::sidebar(app, ui);
+            Self::content(app, ui);
+        });
+        Self::import_dialog(app, ui);
+        Self::work_dialog(app, ui);
+    }
+
+    /// 左侧集合栏。
+    fn sidebar(app: &mut Wink, ui: &mut Ui<'_>) {
+        let theme = ui.theme();
+        let total = app.library.works.len();
+        let unclassified = app
+            .library
+            .works
+            .iter()
+            .filter(|entry| entry.collections.is_empty())
+            .count();
+        ui.column()
+            .w(248)
+            .p(16)
+            .gap(6)
+            .bg(theme.surface)
+            .border(1, theme.border)
+            .children(|ui| {
+                ui.row().w_fill().gap(10).items_center().py(4).children(|ui| {
+                    ui_kit::logo(ui, 32.0);
+                    ui.column().gap(0).children(|ui| {
+                        ui.text("wink").font_bold().text_size(17);
+                        ui.text("AI 小说工作台").muted().text_sm();
+                    });
+                });
+                ui.separator();
                 ui.sidebar_label("书架");
-                let mut all: Option<Id> = None;
-                if ui
-                    .sidebar_item(&mut all, None, "全部作品")
-                    .icon(IconName::Files)
-                    .clicked()
-                {
+                if ui_kit::nav_row(
+                    ui,
+                    "collection-all",
+                    IconName::Files,
+                    "全部作品",
+                    app.library.filter.is_none(),
+                    Some(total.to_string()),
+                ) {
                     app.library.filter = None;
                 }
-                if ui
-                    .sidebar_item(&mut app.library.filter, Some(0), "未归类")
-                    .icon(IconName::Folder)
-                    .clicked()
-                {
+                if ui_kit::nav_row(
+                    ui,
+                    "collection-none",
+                    IconName::Folder,
+                    "未归类",
+                    app.library.filter == Some(0),
+                    Some(unclassified.to_string()),
+                ) {
                     app.library.filter = Some(0);
                 }
                 for collection in app.library.collections.clone() {
                     let id = collection.id;
-                    if ui
-                        .sidebar_item(&mut app.library.filter, Some(id), &collection.collection_name)
-                        .icon(IconName::FolderOpen)
-                        .clicked()
-                    {
+                    let count = app
+                        .library
+                        .works
+                        .iter()
+                        .filter(|entry| entry.collections.contains(&id))
+                        .count();
+                    if ui_kit::nav_row(
+                        ui,
+                        ("collection", id),
+                        IconName::FolderOpen,
+                        &collection.collection_name,
+                        app.library.filter == Some(id),
+                        Some(count.to_string()),
+                    ) {
                         app.library.filter = Some(id);
                     }
                 }
                 ui.separator();
-                ui.row().gap(6).children(|ui| {
+                ui.sidebar_label("新建集合");
+                ui.row().w_fill().gap(6).children(|ui| {
                     ui.text_input(&mut app.library.new_collection)
-                        .placeholder("新集合")
-                        .small();
+                        .placeholder("集合名")
+                        .w_fill();
                     let empty = app.library.new_collection.trim().is_empty();
                     if button(
                         ui,
@@ -232,61 +279,52 @@ impl Library {
                     && button(
                         ui,
                         "collection-delete",
-                        ButtonSpec::new("删除这个集合").look(ButtonLook::Danger),
+                        ButtonSpec::new("删除这个集合")
+                            .icon(IconName::Trash)
+                            .look(ButtonLook::Ghost)
+                            .fill_width(),
                     )
                 {
-                    let _ = app.store.delete_collection(collection.id);
-                    app.library.filter = None;
-                    app.library.reload(&app.store);
+                    app.confirm_delete = Some(crate::DeleteRequest::for_action(
+                        crate::DeleteAction::Collection(collection.id),
+                        None,
+                    ));
                 }
-            });
-
-            // 作品
-            ui.column().fill().p(16).gap(12).children(|ui| {
-                // 还没绑定模型时给一条提示：AI 用不了，但编辑器和书架照常。
-                if crate::onboarding::needs_model(app) {
-                    ui.row()
+                ui.spacer();
+                ui.container(
+                    Style::column()
                         .w_fill()
-                        .gap(8)
-                        .items_center()
-                        .rounded_md()
-                        .px(12)
-                        .py(8)
-                        .bg(theme.muted)
-                        .children(|ui| {
-                            ui.icon(IconName::Sparkle).text_color(theme.accent);
-                            ui.text("还没配置模型，AI 功能暂时用不了。").text_sm();
-                            ui.spacer();
-                            let spec = ButtonSpec::new("去配置").look(ButtonLook::Outline);
-                            if button(ui, "library-setup-model", spec) {
-                                app.show_settings = true;
-                                app.settings.section = settings::Section::Providers;
-                                app.settings.reload(&app.store);
-                            }
-                        });
-                }
-                ui.row().w_fill().gap(8).items_center().children(|ui| {
-                    ui.heading("作品");
-                    ui.text(format!("{} 部", app.library.visible().len())).muted().text_sm();
-                    ui.spacer();
-                    ui.text_input(&mut app.library.query)
-                        .placeholder("搜索书名、作者、标签")
-                        .w(260);
-                    let statuses = [(None, "全部状态".to_owned())]
-                        .into_iter()
-                        .chain(
-                            WorkStatus::ALL
-                                .into_iter()
-                                .map(|status| (Some(status), status.label().to_owned())),
-                        )
-                        .collect::<Vec<_>>();
-                    ui.select(&mut app.library.filter_status, &statuses).w(120);
+                        .p(12)
+                        .gap(4)
+                        .bg(accent_tint(&theme))
+                        .rounded(12),
+                )
+                .children(|ui| {
+                    ui.row().gap(6).items_center().children(|ui| {
+                        ui.icon(IconName::Shield).size(14).text_color(theme.accent);
+                        ui.text("本地优先").font_bold().text_sm().text_color(theme.accent);
+                    });
+                    ui.text("作品与密钥都只存在这台电脑上。").text_sm().muted();
+                });
+            });
+    }
+
+    /// 右侧内容：页头、提示、统计、筛选与作品网格。
+    fn content(app: &mut Wink, ui: &mut Ui<'_>) {
+        let visible_count = app.library.visible().len();
+        ui.column().fill().px(24).py(20).gap(14).children(|ui| {
+            ui_kit::page_header(
+                ui,
+                "我的书架",
+                "新建一部作品，或导入一本 TXT 让 wink 按卷章切开。",
+                |ui| {
                     if button(
                         ui,
                         "work-import",
                         ButtonSpec::new("导入 TXT")
                             .look(ButtonLook::Outline)
                             .icon(IconName::Upload)
+                            .size(ButtonSize::Medium)
                             .loading(app.importing)
                             .disabled(app.importing),
                     ) {
@@ -297,153 +335,308 @@ impl Library {
                                 .filter("文本", &["txt", "md"]),
                         );
                     }
-                    if button(ui, "work-create", ButtonSpec::new("新建作品").icon(IconName::Plus)) {
+                    if button(
+                        ui,
+                        "work-create",
+                        ButtonSpec::new("新建作品")
+                            .icon(IconName::Plus)
+                            .size(ButtonSize::Medium),
+                    ) {
                         app.library.begin_edit(None);
                         ui.open_dialog("work");
                     }
-                });
+                },
+            );
 
-                let visible: Vec<WorkEntry> = app.library.visible().into_iter().cloned().collect();
-                if visible.is_empty() {
-                    let theme = ui.theme();
-                    // 有作品但筛掉了，和一本都没有是两回事：说错了用户会以为书丢了。
-                    let filtered = !app.library.works.is_empty();
-                    ui.column().fill().center().gap(8).children(|ui| {
-                        ui.icon(IconName::Bookmark).size(36).text_color(theme.muted_foreground);
-                        if filtered {
-                            ui.heading("没有符合条件的作品");
-                            ui.text("换个搜索词，或者把状态筛选改回「全部」。").muted();
-                            if button(
-                                ui,
-                                "library-clear-filter",
-                                ButtonSpec::new("清除筛选").look(ButtonLook::Outline),
-                            ) {
-                                app.library.clear_filter();
-                            }
-                        } else {
-                            ui.heading("还没有作品");
-                            ui.text("点「新建作品」开始，或者导入一本 TXT。").muted();
-                        }
-                    });
-                } else {
-                    let mut open = None;
-                    let mut edit = None;
-                    let mut delete = None;
-                    ui.scroll().fill().children(|ui| {
-                        ui.grid(300).gap(12).children(|ui| {
-                            for entry in &visible {
-                                let work = &entry.work;
-                                ui.key(work.id, |ui| {
-                                    let border = if work.work_status == WorkStatus::Active {
-                                        theme.accent
-                                    } else {
-                                        theme.border
-                                    };
-                                    let card = ui
-                                        .column()
-                                        .fill()
-                                        .p(14)
-                                        .gap(6)
-                                        .bg(theme.surface)
-                                        .border(1, border)
-                                        .rounded_lg();
-                                    let card = card.hover(|s| s.border(1, theme.accent)).active(|s| s.bg(theme.muted));
-                                    let (_, response) = card.children_with_response(|ui| {
-                                        ui.row().w_fill().gap(8).items_center().children(|ui| {
-                                            ui.text(&work.work_title).font_bold().truncate().layout_priority(1.0);
-                                            ui.badge(work.work_status.label()).tone(status_tone(work.work_status));
-                                        });
-                                        if !work.author_name.is_empty() {
-                                            ui.text(&work.author_name).muted().text_sm().truncate();
-                                        }
-                                        if !work.work_synopsis.is_empty() {
-                                            ui.text(&work.work_synopsis).text_sm().line_clamp(2);
-                                        }
-                                        ui.row().w_fill().gap(6).items_center().children(|ui| {
-                                            ui.text(format!("{} 字", work.word_count))
-                                                .muted()
-                                                .text_sm()
-                                                .tabular_nums(true);
-                                            ui.spacer();
-                                            if button(ui, "work-edit", ButtonSpec::new("编辑").look(ButtonLook::Ghost))
-                                            {
-                                                edit = Some(work.id);
-                                            }
-                                            if button(
-                                                ui,
-                                                "work-delete",
-                                                ButtonSpec::new("删除").look(ButtonLook::Danger),
-                                            ) {
-                                                delete = Some(work.id);
-                                            }
-                                        });
-                                        if !work.work_tags.is_empty() {
-                                            ui.flow().gap(4).children(|ui| {
-                                                for tag in &work.work_tags {
-                                                    ui.badge(tag);
-                                                }
-                                            });
-                                        }
-                                    });
-                                    if response.clicked() {
-                                        open = Some(work.id);
-                                    }
-                                });
-                            }
-                        });
-                    });
-                    if let Some(id) = edit
-                        && let Some(work) = app
-                            .library
-                            .works
-                            .iter()
-                            .find(|entry| entry.work.id == id)
-                            .map(|entry| entry.work.clone())
-                    {
-                        app.library.begin_edit(Some(&work));
+            if crate::onboarding::needs_model(app) {
+                Self::model_banner(app, ui);
+            }
+
+            Self::stats(app, ui);
+
+            ui.row().w_fill().gap(10).items_center().children(|ui| {
+                ui.text_input(&mut app.library.query)
+                    .placeholder("搜索书名、作者、标签")
+                    .icon(IconName::Search)
+                    .w(280);
+                let statuses = [(None, "全部状态".to_owned())]
+                    .into_iter()
+                    .chain(
+                        WorkStatus::ALL
+                            .into_iter()
+                            .map(|status| (Some(status), status.label().to_owned())),
+                    )
+                    .collect::<Vec<_>>();
+                ui.select(&mut app.library.filter_status, &statuses).w(130);
+                ui.spacer();
+                ui.text(format!("显示 {visible_count} 部"))
+                    .muted()
+                    .text_sm()
+                    .tabular_nums(true);
+            });
+
+            let visible: Vec<WorkEntry> = app.library.visible().into_iter().cloned().collect();
+            if visible.is_empty() {
+                Self::empty_library(app, ui);
+            } else {
+                Self::grid(app, ui, &visible);
+            }
+        });
+    }
+
+    /// 还没配置模型时的提示横幅。
+    fn model_banner(app: &mut Wink, ui: &mut Ui<'_>) {
+        let theme = ui.theme();
+        ui.container(
+            Style::row()
+                .w_fill()
+                .gap(12)
+                .p(12)
+                .items_center()
+                .bg(accent_tint(&theme))
+                .border(1, theme.accent.alpha(0.25))
+                .rounded(12),
+        )
+        .children(|ui| {
+            ui_kit::icon_tile(ui, IconName::Sparkle, 36.0, true);
+            ui.column().gap(2).layout_priority(1.0).children(|ui| {
+                ui.text("还没配置模型，AI 功能暂时用不了").font_bold().text_sm();
+                ui.text("编辑器、书架、导出与版本历史照常使用。").muted().text_sm();
+            });
+            if button(
+                ui,
+                "library-setup-model",
+                ButtonSpec::new("去配置")
+                    .look(ButtonLook::Outline)
+                    .icon(IconName::Settings),
+            ) {
+                app.show_settings = true;
+                app.settings.section = settings::Section::Providers;
+                app.settings.reload(&app.store);
+            }
+        });
+    }
+
+    /// 书架顶部四个统计块。
+    fn stats(app: &mut Wink, ui: &mut Ui<'_>) {
+        let works = &app.library.works;
+        let total_words: i64 = works.iter().map(|entry| entry.work.word_count).sum();
+        let drafting = works
+            .iter()
+            .filter(|entry| matches!(entry.work.work_status, WorkStatus::Drafting | WorkStatus::Active))
+            .count();
+        let completed = works
+            .iter()
+            .filter(|entry| entry.work.work_status == WorkStatus::Completed)
+            .count();
+        ui.grid(190).gap(12).children(|ui| {
+            ui_kit::stat_tile(ui, IconName::Bookmark, &works.len().to_string(), "部作品");
+            ui_kit::stat_tile(
+                ui,
+                IconName::PenTool,
+                &crate::text::format_words(total_words.max(0) as usize),
+                "总字数",
+            );
+            ui_kit::stat_tile(ui, IconName::Flame, &drafting.to_string(), "创作中");
+            ui_kit::stat_tile(ui, IconName::Check, &completed.to_string(), "已完本");
+        });
+    }
+
+    /// 空书架或筛选无结果。
+    fn empty_library(app: &mut Wink, ui: &mut Ui<'_>) {
+        let filtered = !app.library.works.is_empty();
+        if filtered {
+            ui_kit::empty_state(
+                ui,
+                IconName::Search,
+                "没有符合条件的作品",
+                "换个搜索词，或者把状态筛选改回「全部」。",
+                |ui| {
+                    if button(
+                        ui,
+                        "library-clear-filter",
+                        ButtonSpec::new("清除筛选")
+                            .look(ButtonLook::Outline)
+                            .size(ButtonSize::Medium),
+                    ) {
+                        app.library.clear_filter();
+                    }
+                },
+            );
+        } else {
+            ui_kit::empty_state(
+                ui,
+                IconName::Bookmark,
+                "还没有作品",
+                "点「新建作品」开始，或者导入一本 TXT 小说。",
+                |ui| {
+                    if button(
+                        ui,
+                        "library-empty-create",
+                        ButtonSpec::new("新建第一部作品")
+                            .icon(IconName::Plus)
+                            .size(ButtonSize::Medium),
+                    ) {
+                        app.library.begin_edit(None);
                         ui.open_dialog("work");
                     }
-                    if let Some(id) = delete {
-                        // 删作品会连库文件一起删掉，先问一声。
-                        app.confirm_delete =
-                            Some(crate::DeleteRequest::for_action(crate::DeleteAction::Work(id), None));
-                    }
-                    if let Some(id) = open
-                        && let Err(error) = app.open_work(id)
-                    {
-                        app.notify(format!("打开失败：{error}"), true);
-                    }
+                },
+            );
+        }
+    }
+
+    /// 作品卡片网格。
+    fn grid(app: &mut Wink, ui: &mut Ui<'_>, visible: &[WorkEntry]) {
+        let theme = ui.theme();
+        let mut open = None;
+        let mut edit = None;
+        let mut delete = None;
+        ui.scroll().fill().children(|ui| {
+            ui.grid(340).gap(14).children(|ui| {
+                for entry in visible {
+                    let work = &entry.work;
+                    ui.key(work.id, |ui| {
+                        let border = if work.work_status == WorkStatus::Active {
+                            theme.accent
+                        } else {
+                            theme.border
+                        };
+                        let card = ui
+                            .column()
+                            .w_fill()
+                            .p(14)
+                            .gap(10)
+                            .bg(theme.surface)
+                            .border(1, border)
+                            .rounded(14)
+                            .shadow(10, 2, card_shadow(&theme));
+                        let card = card
+                            .hover(move |s| s.border(1, theme.accent).shadow(16, 4, card_shadow(&theme)))
+                            .active(move |s| s.bg(theme.background));
+                        let (_, response) = card.children_with_response(|ui| {
+                            ui.row().w_fill().gap(12).items_start().children(|ui| {
+                                ui_kit::book_cover(ui, &work.work_title, 68.0, 94.0);
+                                ui.column().w_fill().gap(4).layout_priority(1.0).children(|ui| {
+                                    ui.row().w_fill().gap(6).items_center().children(|ui| {
+                                        ui.text(&work.work_title)
+                                            .font_bold()
+                                            .text_size(15)
+                                            .truncate()
+                                            .layout_priority(1.0);
+                                        ui.badge(work.work_status.label()).tone(status_tone(work.work_status));
+                                    });
+                                    let meta = if work.author_name.is_empty() {
+                                        "未署名".to_owned()
+                                    } else {
+                                        work.author_name.clone()
+                                    };
+                                    ui.row().gap(6).items_center().children(|ui| {
+                                        ui.text(meta).muted().text_sm().truncate();
+                                        if !work.work_category.is_empty() {
+                                            ui.text(format!("· {}", work.work_category))
+                                                .muted()
+                                                .text_sm()
+                                                .truncate();
+                                        }
+                                    });
+                                    if work.work_synopsis.is_empty() {
+                                        ui.text("还没有简介").muted().text_sm().line_clamp(2);
+                                    } else {
+                                        ui.text(&work.work_synopsis).text_sm().line_clamp(2);
+                                    }
+                                    ui.row().gap(10).items_center().children(|ui| {
+                                        ui.icon(IconName::PenTool).size(12).text_color(theme.muted_foreground);
+                                        ui.text(format!("{} 字", work.word_count))
+                                            .muted()
+                                            .text_sm()
+                                            .tabular_nums(true);
+                                        ui.text(entry_label(work.work_origin)).muted().text_sm();
+                                    });
+                                });
+                            });
+                            ui.row().w_fill().gap(6).items_center().children(|ui| {
+                                if !work.work_tags.is_empty() {
+                                    ui.flow().gap(4).layout_priority(1.0).children(|ui| {
+                                        for tag in work.work_tags.iter().take(3) {
+                                            ui.badge(tag);
+                                        }
+                                    });
+                                }
+                                ui.spacer();
+                                if button(ui, "work-edit", ButtonSpec::new("编辑").look(ButtonLook::Ghost)) {
+                                    edit = Some(work.id);
+                                }
+                                if button(
+                                    ui,
+                                    "work-delete",
+                                    ButtonSpec::new("删除").icon(IconName::Trash).look(ButtonLook::Ghost),
+                                ) {
+                                    delete = Some(work.id);
+                                }
+                            });
+                        });
+                        if response.hovered() {
+                            ui.set_cursor(cpui::CursorIcon::Pointer);
+                        }
+                        if response.clicked() {
+                            open = Some(work.id);
+                        }
+                    });
                 }
             });
         });
-        Self::import_dialog(app, ui);
-        Self::work_dialog(app, ui);
+        if let Some(id) = edit
+            && let Some(work) = app
+                .library
+                .works
+                .iter()
+                .find(|entry| entry.work.id == id)
+                .map(|entry| entry.work.clone())
+        {
+            app.library.begin_edit(Some(&work));
+            ui.open_dialog("work");
+        }
+        if let Some(id) = delete {
+            // 删作品会连库文件一起删掉，先问一声。
+            app.confirm_delete = Some(crate::DeleteRequest::for_action(crate::DeleteAction::Work(id), None));
+        }
+        if let Some(id) = open
+            && let Err(error) = app.open_work(id)
+        {
+            app.notify(format!("打开失败：{error}"), true);
+        }
     }
 
     /// 作品信息对话框：新建与编辑共用。
     fn work_dialog(app: &mut Wink, ui: &mut Ui<'_>) {
         let editing = app.library.editing;
+        let is_new = editing.is_some_and(|id| id == 0);
         ui.dialog("work")
-            .title(if editing.is_some_and(|id| id > 0) {
-                "编辑作品"
-            } else {
-                "新建作品"
-            })
+            .title(if is_new { "新建作品" } else { "编辑作品" })
             .children(|ui| {
+                ui.text(if is_new {
+                    "先起个书名，其余信息以后随时可以改。"
+                } else {
+                    "改完点保存，书架会立刻更新。"
+                })
+                .muted()
+                .text_sm();
                 ui.form().children(|ui| {
                     ui.field("书名")
                         .required()
-                        .children(|ui| ui.text_input(&mut app.library.edit_title).response());
+                        .children(|ui| ui.text_input(&mut app.library.edit_title).w_fill().response());
                     ui.field("作者")
-                        .children(|ui| ui.text_input(&mut app.library.edit_author).response());
+                        .children(|ui| ui.text_input(&mut app.library.edit_author).w_fill().response());
                     ui.field("分类").children(|ui| {
                         ui.text_input(&mut app.library.edit_category)
                             .placeholder("玄幻 / 悬疑 / 都市……")
+                            .w_fill()
                             .response()
                     });
                     ui.field("标签").children(|ui| {
                         ui.text_input(&mut app.library.edit_tags)
                             .placeholder("逗号分隔，如：群像, 热血")
+                            .w_fill()
                             .response()
                     });
                     ui.field("状态").children(|ui| {
@@ -461,8 +654,9 @@ impl Library {
                         ui.select(&mut app.library.edit_origin, &options).w_fill().response()
                     });
                     ui.field("简介")
-                        .children(|ui| ui.textarea(&mut app.library.edit_synopsis).max_rows(6).response());
+                        .children(|ui| ui.textarea(&mut app.library.edit_synopsis).max_rows(5).response());
                 });
+                ui.separator();
                 ui.row().w_fill().gap(8).justify_end().children(|ui| {
                     if button(
                         ui,
@@ -473,12 +667,12 @@ impl Library {
                         ui.close_dialog("work");
                     }
                     let spec = ButtonSpec::new("保存")
+                        .icon(IconName::Check)
                         .size(ButtonSize::Medium)
                         .disabled(app.library.edit_title.trim().is_empty());
                     if button(ui, "work-save", spec) {
                         match app.library.save_edit(&app.store) {
                             Ok(work) => {
-                                let is_new = editing.is_some_and(|id| id == 0);
                                 ui.close_dialog("work");
                                 if is_new && let Err(error) = app.open_work(work.id) {
                                     app.notify(format!("打开失败：{error}"), true);
@@ -504,6 +698,7 @@ impl Library {
     }
 }
 
+/// 状态徽标配色。
 fn status_tone(status: WorkStatus) -> cpui::Tone {
     match status {
         WorkStatus::Active => cpui::Tone::Success,
@@ -511,6 +706,18 @@ fn status_tone(status: WorkStatus) -> cpui::Tone {
         WorkStatus::Abandoned => cpui::Tone::Warning,
         WorkStatus::Archived => cpui::Tone::Neutral,
         WorkStatus::Drafting => cpui::Tone::Neutral,
+    }
+}
+
+/// 来源短标签。
+fn entry_label(origin: WorkOrigin) -> &'static str {
+    match origin {
+        WorkOrigin::Original => "原创",
+        WorkOrigin::Adaptation => "改编",
+        WorkOrigin::Sequel => "续作",
+        WorkOrigin::Fanwork => "同人",
+        WorkOrigin::Derivative => "二创",
+        WorkOrigin::Reference => "资料",
     }
 }
 
@@ -619,17 +826,13 @@ fn is_heading(line: &str, suffixes: &[&str]) -> bool {
     line.starts_with('第') && suffixes.iter().any(|suffix| line.contains(suffix))
 }
 
-/// 让未使用的导入保持可见。
-#[allow(dead_code)]
-fn _assert(_: Align, _: Sizing) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 书架的筛选：按集合、状态与关键词筛。
+    /// 书架筛选、编辑表单与 TXT 导入的长链路。
     #[test]
-    fn a_library_starts_empty_and_filters_by_status_and_query() {
+    fn library_filter_edit_and_txt_import_flow() {
         let mut library = Library::empty();
         let entry = |id: Id, title: &str, status: WorkStatus, collections: Vec<Id>| WorkEntry {
             work: Work {
@@ -684,11 +887,7 @@ mod tests {
         assert_eq!(library.editing, Some(0));
         assert!(library.edit_title.is_empty());
         assert_eq!(library.edit_origin, WorkOrigin::Original);
-    }
-
-    /// 标题行的认法：行首是「第」加数字，行尾是卷、章、回这类词；TXT 按卷章切开。
-    #[test]
-    fn a_txt_file_is_split_into_volumes_and_chapters() {
+        // 标题行识别与 TXT 导入。
         assert!(is_heading("第一章 下山", &["章"]));
         assert!(is_heading("第十二回 夜雨", &["回"]));
         assert!(is_heading("第一卷 少年游", &["卷", "部", "篇"]));

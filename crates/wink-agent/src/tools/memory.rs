@@ -32,6 +32,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// 列出作品记忆。
 pub(crate) fn memory_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let memories = ctx.work.memories()?;
     Ok(json!({
@@ -44,6 +45,7 @@ pub(crate) fn memory_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     }))
 }
 
+/// 记一条作品记忆，重复内容不新增。
 pub(crate) fn memory_add(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let memory_content = str_arg(args, "memory_content")?;
     let memory_kind = match args.get("memory_kind").and_then(Value::as_str).unwrap_or("fact") {

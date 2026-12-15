@@ -1,12 +1,13 @@
 //! 供应商与模型：添加供应商、拉取与登记模型。
 
-use cpui::{IconName, Ui};
+use cpui::{IconName, Style, Ui};
 
 use wink_core::Id;
 use wink_core::ai::{ModelCaps, Protocol};
 
 use crate::Wink;
-use crate::button::{ButtonLook, ButtonSpec, button};
+use crate::button::{ButtonLook, ButtonSize, ButtonSpec, button};
+use crate::ui_kit;
 
 use super::{PRESETS, Settings};
 
@@ -20,50 +21,48 @@ pub(super) fn models_of(settings: &Settings, provider_id: Id) -> Vec<(Id, String
         .collect()
 }
 
+/// 供应商与模型设置页。
 pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
-    ui.title("供应商与模型");
-    ui.text("wink 不提供任何模型服务：填入你自己的 API Key，密钥只保存在这台电脑上。")
-        .muted();
-    ui.alert("没有配置供应商时，AI 功能不可用；编辑器和作品库照常使用。")
-        .tone(cpui::Tone::Neutral);
-
-    let presets: Vec<(usize, String)> = PRESETS
-        .iter()
-        .enumerate()
-        .map(|(index, (name, _, _))| (index, (*name).to_owned()))
-        .collect();
-    let mut chosen = 0usize;
-    ui.row().w_fill().gap(8).items_center().children(|ui| {
-        ui.text("预设").muted().text_sm();
-        if ui.select(&mut chosen, &presets).w(220).changed() {
-            let (_, protocol, url) = PRESETS[chosen];
-            app.settings.provider_name = PRESETS[chosen].0.to_owned();
-            app.settings.provider_protocol = protocol;
-            app.settings.provider_url = url.to_owned();
-        }
-        ui.spacer();
-        let spec = ButtonSpec::new("添加供应商")
-            .icon(IconName::Plus)
-            .disabled(app.settings.provider_name.trim().is_empty());
-        if button(ui, "provider-add", spec) {
-            match app.store.create_provider(
-                &app.settings.provider_name,
-                app.settings.provider_protocol,
-                &app.settings.provider_url,
-                &app.settings.provider_key,
-            ) {
-                Ok(_) => {
-                    app.settings.provider_name.clear();
-                    app.settings.provider_url.clear();
-                    app.settings.provider_key.clear();
-                    app.settings.reload(&app.store);
-                    app.notify("供应商已添加，点「拉取模型」登记模型", false);
-                }
-                Err(error) => app.notify(format!("添加失败：{error}"), true),
+    let theme = ui.theme();
+    ui_kit::section_heading(ui, "添加供应商", "选预设会自动填好协议与接口地址");
+    ui_kit::panel(ui, |ui| {
+        let presets: Vec<(usize, String)> = PRESETS
+            .iter()
+            .enumerate()
+            .map(|(index, (name, _, _))| (index, (*name).to_owned()))
+            .collect();
+        let mut chosen = 0usize;
+        ui.row().w_fill().gap(10).items_center().children(|ui| {
+            ui.text("预设").muted().text_sm();
+            if ui.select(&mut chosen, &presets).w(220).changed() {
+                let (_, protocol, url) = PRESETS[chosen];
+                app.settings.provider_name = PRESETS[chosen].0.to_owned();
+                app.settings.provider_protocol = protocol;
+                app.settings.provider_url = url.to_owned();
             }
-        }
-    });
-    ui.card().children(|ui| {
+            ui.spacer();
+            let spec = ButtonSpec::new("添加供应商")
+                .icon(IconName::Plus)
+                .size(ButtonSize::Medium)
+                .disabled(app.settings.provider_name.trim().is_empty());
+            if button(ui, "provider-add", spec) {
+                match app.store.create_provider(
+                    &app.settings.provider_name,
+                    app.settings.provider_protocol,
+                    &app.settings.provider_url,
+                    &app.settings.provider_key,
+                ) {
+                    Ok(_) => {
+                        app.settings.provider_name.clear();
+                        app.settings.provider_url.clear();
+                        app.settings.provider_key.clear();
+                        app.settings.reload(&app.store);
+                        app.notify("供应商已添加，点「拉取模型」登记模型", false);
+                    }
+                    Err(error) => app.notify(format!("添加失败：{error}"), true),
+                }
+            }
+        });
         ui.form().children(|ui| {
             ui.field("名称")
                 .children(|ui| ui.text_input(&mut app.settings.provider_name).response());
@@ -87,8 +86,15 @@ pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
         });
     });
 
+    ui_kit::section_heading(ui, "已配置的供应商", &format!("共 {} 个", app.settings.providers.len()));
     if app.settings.providers.is_empty() {
-        ui.empty("还没有供应商").description("选一个预设，填入密钥后添加。");
+        ui_kit::empty_state(
+            ui,
+            IconName::Server,
+            "还没有供应商",
+            "选一个预设，填入密钥后添加，再拉取模型。",
+            |_| {},
+        );
         return;
     }
 
@@ -97,13 +103,26 @@ pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
         let provider = app.settings.providers[index].clone();
         let models = models_of(&app.settings, provider.id);
         let fetching = app.settings.fetching == Some(provider.id);
-        ui.card().gap(8).children(|ui| {
-            ui.row().w_fill().gap(8).items_center().children(|ui| {
-                ui.text(&provider.provider_name).font_bold();
-                ui.badge(provider.provider_protocol.label());
-                if !provider.is_enabled {
-                    ui.badge("已停用").tone(cpui::Tone::Warning);
-                }
+        ui_kit::panel(ui, |ui| {
+            ui.row().w_fill().gap(10).items_center().children(|ui| {
+                ui_kit::icon_tile(ui, IconName::Server, 38.0, true);
+                ui.column().gap(2).layout_priority(1.0).children(|ui| {
+                    ui.row().gap(8).items_center().children(|ui| {
+                        ui.text(&provider.provider_name).font_bold();
+                        ui.badge(provider.provider_protocol.label()).tone(cpui::Tone::Accent);
+                        if !provider.is_enabled {
+                            ui.badge("已停用").tone(cpui::Tone::Warning);
+                        }
+                    });
+                    ui.text(format!(
+                        "{} · 密钥 {}",
+                        provider.provider_base_url,
+                        mask(&provider.provider_api_key)
+                    ))
+                    .muted()
+                    .text_sm()
+                    .truncate();
+                });
                 ui.spacer();
                 let mut enabled = provider.is_enabled;
                 if ui.switch(&mut enabled, "启用").changed() {
@@ -112,6 +131,7 @@ pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
                 }
                 let spec = ButtonSpec::new("拉取模型")
                     .look(ButtonLook::Outline)
+                    .icon(IconName::Refresh)
                     .loading(fetching)
                     .disabled(fetching);
                 if button(ui, ("provider-fetch", provider.id), spec) {
@@ -121,7 +141,7 @@ pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
                 if button(
                     ui,
                     ("provider-delete", provider.id),
-                    ButtonSpec::new("删除").look(ButtonLook::Danger),
+                    ButtonSpec::new("删除").icon(IconName::Trash).look(ButtonLook::Danger),
                 ) {
                     if let Err(error) = app.store.delete_provider(provider.id) {
                         app.notify(format!("删除失败：{error}"), true);
@@ -130,22 +150,31 @@ pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
                     }
                 }
             });
-            ui.row().w_fill().gap(8).items_center().children(|ui| {
-                ui.text("地址").muted().text_sm();
-                ui.text(&provider.provider_base_url)
-                    .text_sm()
-                    .truncate()
-                    .layout_priority(1.0);
-                ui.text("密钥").muted().text_sm();
-                ui.text(mask(&provider.provider_api_key)).text_sm().mono();
+            ui.container(
+                Style::row()
+                    .w_fill()
+                    .p(10)
+                    .gap(8)
+                    .items_center()
+                    .bg(theme.background)
+                    .rounded(10),
+            )
+            .children(|ui| {
+                ui.icon(IconName::Cpu).size(14).text_color(theme.accent);
+                ui.text(format!("{} 个模型", models.len())).text_sm().font_bold();
+                if models.is_empty() {
+                    ui.text("点「拉取模型」，或在下面手动登记一个。").muted().text_sm();
+                } else {
+                    ui.flow().gap(4).layout_priority(1.0).children(|ui| {
+                        for (_, name) in models.iter().take(12) {
+                            ui.badge(name);
+                        }
+                        if models.len() > 12 {
+                            ui.text(format!("+{}", models.len() - 12)).muted().text_sm();
+                        }
+                    });
+                }
             });
-            if !models.is_empty() {
-                ui.flow().gap(4).children(|ui| {
-                    for (_, name) in &models {
-                        ui.badge(name);
-                    }
-                });
-            }
             ui.row().w_fill().gap(8).items_center().children(|ui| {
                 ui.text_input(&mut app.settings.manual_model)
                     .placeholder("手动登记模型名，如 deepseek-chat")
@@ -175,7 +204,7 @@ pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
         }
     }
     if !app.settings.fetch_note.is_empty() {
-        ui.text(&app.settings.fetch_note).muted().text_sm();
+        ui.alert(&app.settings.fetch_note).tone(cpui::Tone::Neutral);
     }
 }
 

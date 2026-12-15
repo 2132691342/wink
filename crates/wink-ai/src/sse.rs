@@ -1,6 +1,6 @@
 //! SSE（Server-Sent Events）流的读取。
 //!
-//! 供应商的流式响应都按 `data: <一行 JSON>` 逐条发送，事件之间以空行分隔，Anthropic 另外用 `event:` 标明事件名；[`LineReader`] 切出完整的一行，[`next_event`] 把它解析成 [`SseEvent`]，读取时检查取消标志。
+//! 按 `data:` 逐条发送、空行分隔事件；[`LineReader`] 切行，[`next_event`] 解析事件，读取时检查取消标志。
 
 use std::io::{BufRead, Read};
 use std::sync::atomic::{AtomicBool, Ordering};

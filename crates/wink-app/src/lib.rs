@@ -8,12 +8,14 @@ mod runner;
 mod settings;
 mod shots;
 mod text;
+mod theme;
+mod ui_kit;
 mod workspace;
 
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use cpui::{App, AppControl, Appearance, Color, Options, Theme, Ui, Window};
+use cpui::{App, AppControl, Appearance, Options, Theme, Ui, Window};
 
 use wink_agent::ApprovalRequest;
 use wink_core::model::Work;
@@ -145,6 +147,10 @@ pub enum DeleteAction {
     Task(wink_core::Id),
     /// 删除伏笔。
     Foreshadowing(wink_core::Id),
+    /// 删除集合。
+    Collection(wink_core::Id),
+    /// 删除时间线节拍。
+    Beat(wink_core::Id),
 }
 
 impl DeleteAction {
@@ -158,6 +164,8 @@ impl DeleteAction {
             DeleteAction::Document(_) => "文档",
             DeleteAction::Task(_) => "待办",
             DeleteAction::Foreshadowing(_) => "伏笔",
+            DeleteAction::Collection(_) => "集合",
+            DeleteAction::Beat(_) => "节拍",
         }
     }
 }
@@ -168,6 +176,7 @@ impl DeleteRequest {
         let noun = action.noun();
         let mut confirm_description = match action {
             DeleteAction::Work(_) => "作品库文件会一起删掉，正文、人物、设定与历史版本都找不回来。".to_owned(),
+            DeleteAction::Collection(_) => "集合只删除分组，里面的作品不会受影响。".to_owned(),
             _ => format!("删掉的{noun}不会再出现在列表里。"),
         };
         if let Some(note) = extra_note {
@@ -349,29 +358,51 @@ impl Wink {
     fn page(&mut self, ui: &mut Ui<'_>) {
         self.drain_jobs();
         let theme = ui.theme();
-        ui.column().fill().children(|ui| {
-            ui.row()
-                .w_fill()
-                .px(12)
-                .py(6)
-                .gap(8)
-                .items_center()
-                .bg(theme.muted)
-                .children(|ui| {
-                    ui.icon(cpui::IconName::PenTool);
-                    ui.text("wink").font_bold();
-                    ui.text("AI 小说工作台").muted().text_sm();
-                    ui.spacer();
-                    if self.workspace.is_some()
-                        && button(ui, "back-to-library", ButtonSpec::new("书架").look(ButtonLook::Ghost))
-                    {
-                        self.close_work();
-                    }
-                    let label = if self.show_settings { "返回" } else { "设置" };
-                    if button(ui, "toggle-settings", ButtonSpec::new(label).look(ButtonLook::Ghost)) {
-                        self.show_settings = !self.show_settings;
-                    }
-                });
+        ui.column().fill().bg(theme.background).children(|ui| {
+            ui.container(
+                cpui::Style::row()
+                    .w_fill()
+                    .px(16)
+                    .py(10)
+                    .gap(10)
+                    .items_center()
+                    .bg(theme.surface)
+                    .border(1, theme.border),
+            )
+            .children(|ui| {
+                ui_kit::logo(ui, 26.0);
+                ui.text("wink").font_bold().text_size(16);
+                ui.badge("AI 小说工作台").tone(cpui::Tone::Accent);
+                if let Some(workspace) = &self.workspace {
+                    ui.vertical_separator();
+                    ui.text(&workspace.work.work_title).muted().text_sm().truncate();
+                }
+                ui.spacer();
+                if self.workspace.is_some()
+                    && button(
+                        ui,
+                        "back-to-library",
+                        ButtonSpec::new("书架")
+                            .icon(cpui::IconName::Bookmark)
+                            .look(ButtonLook::Ghost),
+                    )
+                {
+                    self.close_work();
+                }
+                let label = if self.show_settings { "返回" } else { "设置" };
+                let icon = if self.show_settings {
+                    cpui::IconName::ArrowLeft
+                } else {
+                    cpui::IconName::Settings
+                };
+                if button(
+                    ui,
+                    "toggle-settings",
+                    ButtonSpec::new(label).icon(icon).look(ButtonLook::Ghost),
+                ) {
+                    self.show_settings = !self.show_settings;
+                }
+            });
             // 提示不再占顶栏：新的一条弹成 toast，几秒后自己消失。
             if let Some(notice) = self.notice.clone().filter(|_| std::mem::take(&mut self.notice_unread)) {
                 let toast = ui.toast(notice.notice_text);
@@ -381,7 +412,9 @@ impl Wink {
                     toast.success();
                 }
             }
-            if self.show_settings {
+            if self.onboarding_open {
+                onboarding::show(self, ui);
+            } else if self.show_settings {
                 Settings::show(self, ui);
             } else if self.workspace.is_some() {
                 workspace::show(self, ui);
@@ -389,12 +422,9 @@ impl Wink {
                 Library::show(self, ui);
             }
         });
-        // 第一次打开：弹一次引导；用户跳过或完成后就不再打扰。
-        if self.onboarding_open {
-            onboarding::show(self, ui);
-        } else if self.workspace.is_none() && onboarding::pending(&self.store) {
+        // 第一次打开：进入全屏引导；用户跳过或完成后就不再打扰。
+        if !self.onboarding_open && self.workspace.is_none() && onboarding::pending(&self.store) {
             self.onboarding_open = true;
-            ui.open_dialog("onboarding");
         }
         Self::approval_card(self, ui);
         Self::delete_confirm(self, ui);
@@ -522,6 +552,26 @@ impl Wink {
                     Err(error) => self.notify(format!("删除失败：{error}"), true),
                 }
             }
+            DeleteAction::Collection(id) => match self.store.delete_collection(id) {
+                Ok(()) => {
+                    if self.library.filter == Some(id) {
+                        self.library.filter = None;
+                    }
+                    self.library.reload(&self.store);
+                    self.notify("集合已删除", false);
+                }
+                Err(error) => self.notify(format!("删除失败：{error}"), true),
+            },
+            DeleteAction::Beat(id) => {
+                let Some(workspace) = &mut self.workspace else { return };
+                match workspace.db.delete_beat(id) {
+                    Ok(()) => {
+                        workspace.reload();
+                        self.notify("节拍已删除", false);
+                    }
+                    Err(error) => self.notify(format!("删除失败：{error}"), true),
+                }
+            }
         }
     }
 
@@ -572,48 +622,7 @@ impl Wink {
 
     /// 界面主题：靛蓝主色的浅色与深色。
     pub fn themes() -> (Theme, Theme) {
-        let accent = Color::hex(0x6366f1);
-        let hover = Color::hex(0x818cf8);
-        let light = Theme {
-            accent,
-            accent_hover: hover,
-            accent_active: Color::hex(0x4f46e5),
-            accent_foreground: Color::hex(0xffffff),
-            ring: accent.alpha(0.30),
-            selection: accent.alpha(0.20),
-            background: Color::hex(0xf8fafc),
-            foreground: Color::hex(0x1e293b),
-            surface: Color::hex(0xffffff),
-            muted: Color::hex(0xe0e7ff).mix(Color::hex(0xf8fafc), 0.45),
-            muted_foreground: Color::hex(0x64748b),
-            border: Color::hex(0xe2e8f0),
-            border_strong: Color::hex(0xcbd5e1),
-            tooltip: Color::hex(0x1e293b),
-            tooltip_foreground: Color::hex(0xf8fafc),
-            radius: 8.0,
-            radius_lg: 12.0,
-            motion: 0.16,
-            ..Theme::light()
-        };
-        let dark = Theme {
-            background: Color::hex(0x0f172a),
-            foreground: Color::hex(0xf1f5f9),
-            surface: Color::hex(0x1e293b),
-            muted: Color::hex(0x334155),
-            muted_foreground: Color::hex(0x94a3b8),
-            border: Color::hex(0x334155),
-            border_strong: Color::hex(0x475569),
-            accent: hover,
-            accent_hover: Color::hex(0xa5b4fc),
-            accent_active: accent,
-            accent_foreground: Color::hex(0x0f172a),
-            ring: hover.alpha(0.40),
-            selection: hover.alpha(0.30),
-            tooltip: Color::hex(0xf1f5f9),
-            tooltip_foreground: Color::hex(0x0f172a),
-            ..Theme::dark()
-        };
-        (light, dark)
+        (theme::light_theme(), theme::dark_theme())
     }
 }
 

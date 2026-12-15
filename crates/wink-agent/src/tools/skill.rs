@@ -52,6 +52,7 @@ fn skill_by_call_name(call_name: &str, ctx: &ToolContext<'_>) -> ToolResult<Skil
         .ok_or_else(|| ToolError::NotFound(format!("技能 {call_name}")))
 }
 
+/// 技能列表。
 pub(crate) fn skill_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let skills = ctx.work.skills()?;
     Ok(json!({
@@ -64,6 +65,7 @@ pub(crate) fn skill_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     }))
 }
 
+/// 按调用名加载技能正文与附件清单。
 pub(crate) fn skill_load(call_name: &str, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let skill = skill_by_call_name(call_name, ctx)?;
     if !skill.is_enabled || skill.is_revoked {
@@ -78,6 +80,7 @@ pub(crate) fn skill_load(call_name: &str, ctx: &ToolContext<'_>) -> ToolResult<V
     }))
 }
 
+/// 列出一个技能的附件。
 pub(crate) fn skill_reference_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let call_name = str_arg(args, "call_name")?;
     let skill = skill_by_call_name(call_name, ctx)?;
@@ -91,6 +94,7 @@ pub(crate) fn skill_reference_list(args: &Value, ctx: &ToolContext<'_>) -> ToolR
     }))
 }
 
+/// 读取一份技能附件。
 pub(crate) fn skill_reference_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let call_name = str_arg(args, "call_name")?;
     let reference_path = str_arg(args, "reference_path")?;

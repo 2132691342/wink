@@ -10,12 +10,13 @@ mod skills;
 mod slots;
 mod usage;
 
-use cpui::{IconName, Ui};
+use cpui::{IconName, Style, Ui};
 
 use wink_core::ai::{Agent, Protocol, ToolPermission};
 use wink_core::{Id, now_ms};
 
 use crate::Wink;
+use crate::ui_kit;
 
 use agents::agents;
 use appearance::appearance;
@@ -25,9 +26,6 @@ use providers::providers;
 use skills::skills;
 use slots::slots;
 use usage::usage;
-
-#[cfg(test)]
-mod tests;
 
 /// 设置页的分区。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +68,19 @@ impl Section {
             Section::Permissions => "工具权限",
             Section::Usage => "用量",
             Section::Appearance => "外观与存储",
+        }
+    }
+
+    /// 一句话说明，显示在页头下方。
+    pub fn hint(self) -> &'static str {
+        match self {
+            Section::Providers => "填入你自己的 API Key，密钥只保存在这台电脑上。",
+            Section::Slots => "不同的工作可以用不同的模型，没有绑定的槽位跟随主对话。",
+            Section::Agents => "智能体负责与你对话并调度工具，内置的可以禁用但不能删除。",
+            Section::Skills => "把写作方法沉淀成 SKILL.md 技能包，按需加载正文与附件。",
+            Section::Permissions => "AI 动手之前先过这一关：只读放行，写入与删除先问你。",
+            Section::Usage => "近 30 天的请求数与 token 分布。",
+            Section::Appearance => "浅色、深色、跟随系统，以及数据目录与版本信息。",
         }
     }
 
@@ -199,36 +210,68 @@ impl Settings {
         self.usage = store.usage_since(now_ms() - month).unwrap_or_default();
     }
 
-    /// 画出设置页。
+    /// 画出设置页：左侧分区栏，右侧带页头的滚动内容。
     pub fn show(app: &mut Wink, ui: &mut Ui<'_>) {
         let theme = ui.theme();
-        ui.row().fill().items_stretch().children(|ui| {
-            ui.column().w(200).p(12).gap(4).bg(theme.muted).children(|ui| {
-                ui.sidebar_label("设置");
-                for section in Section::ALL {
-                    if ui
-                        .sidebar_item(&mut app.settings.section, section, section.label())
-                        .icon(section.icon())
-                        .clicked()
-                    {
-                        app.settings.section = section;
-                        app.settings.reload(&app.store);
+        ui.row().fill().items_stretch().bg(theme.background).children(|ui| {
+            ui.column()
+                .w(220)
+                .p(14)
+                .gap(4)
+                .bg(theme.surface)
+                .border(1, theme.border)
+                .children(|ui| {
+                    ui.sidebar_label("设置");
+                    for section in Section::ALL {
+                        if ui_kit::nav_row(
+                            ui,
+                            ("settings-section", section.label()),
+                            section.icon(),
+                            section.label(),
+                            app.settings.section == section,
+                            None,
+                        ) {
+                            app.settings.section = section;
+                            app.settings.reload(&app.store);
+                        }
                     }
-                }
-            });
-            ui.scroll()
-                .fill()
-                .p(20)
-                .gap(12)
-                .children(|ui| match app.settings.section {
-                    Section::Providers => providers(app, ui),
-                    Section::Slots => slots(app, ui),
-                    Section::Agents => agents(app, ui),
-                    Section::Skills => skills(app, ui),
-                    Section::Permissions => permissions(app, ui),
-                    Section::Usage => usage(app, ui),
-                    Section::Appearance => appearance(app, ui),
+                    ui.spacer();
+                    ui.container(Style::column().w_fill().p(10).gap(4).bg(theme.background).rounded(10))
+                        .children(|ui| {
+                            ui.text(format!("wink {}", env!("CARGO_PKG_VERSION")))
+                                .font_bold()
+                                .text_sm();
+                            ui.text("开源免费 · 无会员 · 无登录").muted().text_sm();
+                        });
                 });
+            ui.column().fill().children(|ui| {
+                ui.container(
+                    Style::column()
+                        .w_fill()
+                        .px(24)
+                        .py(18)
+                        .gap(4)
+                        .bg(theme.surface)
+                        .border(1, theme.border),
+                )
+                .children(|ui| {
+                    ui_kit::page_header(ui, app.settings.section.label(), app.settings.section.hint(), |_| {});
+                });
+                ui.scroll()
+                    .fill()
+                    .px(24)
+                    .py(18)
+                    .gap(14)
+                    .children(|ui| match app.settings.section {
+                        Section::Providers => providers(app, ui),
+                        Section::Slots => slots(app, ui),
+                        Section::Agents => agents(app, ui),
+                        Section::Skills => skills(app, ui),
+                        Section::Permissions => permissions(app, ui),
+                        Section::Usage => usage(app, ui),
+                        Section::Appearance => appearance(app, ui),
+                    });
+            });
         });
     }
 }

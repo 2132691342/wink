@@ -54,6 +54,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// 伏笔列表。
 pub(crate) fn foreshadow_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let all = ctx.work.foreshadowings()?;
     let foreshadow_status = args.get("foreshadow_status").and_then(Value::as_str);
@@ -72,6 +73,7 @@ pub(crate) fn foreshadow_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     Ok(json!({ "foreshadowings": items }))
 }
 
+/// 新建或修改伏笔。
 pub(crate) fn foreshadow_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let foreshadow_title = str_arg(args, "foreshadow_title")?;
     let mut item = match opt_id(args, "foreshadow_id") {
@@ -112,6 +114,7 @@ pub(crate) fn foreshadow_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResu
     )
 }
 
+/// 删除一条伏笔。
 pub(crate) fn foreshadow_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let foreshadow_id = id_arg(args, "foreshadow_id")?;
     let item = ctx

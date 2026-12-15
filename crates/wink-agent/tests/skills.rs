@@ -39,8 +39,7 @@ fn write_pack(dir: &Path, name: &str, references: &[(&str, &str)]) {
 }
 
 /// 解析：调用名合法且稳定，显式给的优先，坏内容被拒。
-#[test]
-fn parsing_yields_a_stable_call_name_and_rejects_malformed_sources() {
+fn step_parsing_yields_a_stable_call_name_and_rejects_malformed_sources() {
     let pack = parse("---\nname: 章节写作\n---\n正文\n", "test").unwrap();
     assert!(pack.call_name().starts_with("skill-"), "{}", pack.call_name());
     assert_eq!(
@@ -60,10 +59,8 @@ fn parsing_yields_a_stable_call_name_and_rejects_malformed_sources() {
     let pack: Pack = parse("---\nname: A\n---\n正文\n", "本地目录").unwrap();
     assert_eq!(pack.skill_source, "本地目录");
 }
-
 /// 从目录读入技能包，连附件一起读；没有 `SKILL.md` 报错；超过 1 MB 的附件被拒。
-#[test]
-fn a_directory_is_read_with_its_references() {
+fn step_a_directory_is_read_with_its_references() {
     let dir = temp_dir("read");
     write_pack(&dir.0, "章节写作", &[("density.md", "300 字一个爽点")]);
 
@@ -84,10 +81,8 @@ fn a_directory_is_read_with_its_references() {
     write_pack(&oversized.0, "章节写作", &[("big.md", &big)]);
     assert!(from_dir(&oversized.0).is_err());
 }
-
 /// 安装：调用名冲突时报错，同意覆盖才替换。
-#[test]
-fn install_reports_conflicts_and_overwrites_on_request() {
+fn step_install_reports_conflicts_and_overwrites_on_request() {
     let fixture = Fixture::new();
     let pack = parse("---\nname: 章节写作\ncall_name: chapter-writing\n---\n第一版\n", "test").unwrap();
     let installed = install(&fixture.db, pack.clone(), false).unwrap();
@@ -100,10 +95,8 @@ fn install_reports_conflicts_and_overwrites_on_request() {
     assert!(replaced.replaced);
     assert_eq!(replaced.skill.skill_body, "第一版");
 }
-
 /// 导出再读回来，内容一致。
-#[test]
-fn export_writes_a_directory_that_reads_back_identically() {
+fn step_export_writes_a_directory_that_reads_back_identically() {
     let fixture = Fixture::new();
     let pack = parse(
         "---\nname: 章节写作\ncall_name: chapter-writing\n---\n正文规则。\n",
@@ -177,10 +170,8 @@ fn export_writes_a_directory_that_reads_back_identically() {
     assert!(!is_reference_name("image.png"));
     assert!(!is_reference_name("binary.exe"));
 }
-
 /// 各个 Git 托管站点都能解析出地址。
-#[test]
-fn git_urls_are_parsed_for_every_supported_host() {
+fn step_git_urls_are_parsed_for_every_supported_host() {
     for (url, host) in [
         ("https://github.com/owner/repo", GitHost::GitHub),
         ("https://gitlab.com/owner/repo", GitHost::GitLab),
@@ -205,4 +196,13 @@ fn git_urls_are_parsed_for_every_supported_host() {
     assert!(GitLocation::parse("https://example.com/owner/repo").is_err());
     assert!(GitLocation::parse("不是地址").is_err());
     assert!(GitLocation::parse("https://github.com/owner").is_err());
+}
+/// 技能包导入导出：解析、目录读取、安装冲突、导出回读与路径清洗、Git 地址解析。
+#[test]
+fn skill_pack_import_export_and_git_locations_flow() {
+    step_parsing_yields_a_stable_call_name_and_rejects_malformed_sources();
+    step_a_directory_is_read_with_its_references();
+    step_install_reports_conflicts_and_overwrites_on_request();
+    step_export_writes_a_directory_that_reads_back_identically();
+    step_git_urls_are_parsed_for_every_supported_host();
 }

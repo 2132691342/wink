@@ -50,8 +50,7 @@ fn sample_skill(call_name: &str, body: &str) -> Skill {
 
 /// 章节树：卷 / 章的层级、排序、字数与状态。字数由存储层重算（调用方传的值不算数），
 /// 张力值被夹在 0–10，这两条是业务不变量，写在这里钉死。
-#[test]
-fn chapters_form_a_tree_with_word_counts() {
+fn step_chapters_form_a_tree_with_word_counts() {
     let db = TempWork::new("chapter");
     let volume = db.create_chapter(None, ChapterKind::Volume, "第一卷", None).unwrap();
     let a = db
@@ -85,11 +84,8 @@ fn chapters_form_a_tree_with_word_counts() {
     assert_eq!(db.chapter(a.id).unwrap(), None);
     assert!(db.update_chapter(&edited).is_err());
 }
-
-/// 审计字段：新建时记下创建者，改动后记下改动人。wink 没有登录，所以「谁」是改动来源
 /// （用户 / AI / 导入 / 回滚）。这一列如果一直是空串，版本历史里就分不清哪段是 AI 写的。
-#[test]
-fn audit_columns_record_who_changed_the_chapter() {
+fn step_audit_columns_record_who_changed_the_chapter() {
     let db = TempWork::new("audit");
     let chapter = db.create_chapter(None, ChapterKind::Chapter, "第一章", None).unwrap();
     assert_eq!(chapter.created_by, "user", "新建章节记为用户");
@@ -103,10 +99,8 @@ fn audit_columns_record_who_changed_the_chapter() {
     assert_eq!(back.updated_by, "agent", "AI 改动记在 updated_by");
     assert_eq!(back.created_by, "user", "创建者不跟着变");
 }
-
 /// 大纲是单行表；节拍按时间顺序排，估算章数不为负。
-#[test]
-fn outline_and_beats_round_trip() {
+fn step_outline_and_beats_round_trip() {
     let db = TempWork::new("outline");
     assert_eq!(db.outline().unwrap(), Outline::default());
     let outline = Outline {
@@ -135,10 +129,8 @@ fn outline_and_beats_round_trip() {
     db.delete_beat(beat.id).unwrap();
     assert_eq!(db.beats().unwrap().len(), 1);
 }
-
 /// 人物档案：动机、别名、行为标签、知情边界都要原样存回来。
-#[test]
-fn characters_keep_their_full_profile() {
+fn step_characters_keep_their_full_profile() {
     let db = TempWork::new("character");
     let hero = db.create_character(" 林渊 ").unwrap();
     assert_eq!(hero.character_name, "林渊");
@@ -159,12 +151,8 @@ fn characters_keep_their_full_profile() {
     db.delete_character(hero.id).unwrap();
     assert!(db.characters().unwrap().is_empty());
 }
-
-/// 实体与关系：关系是有向的、可终止的，删实体连带删关系。
-///
 /// 人物不在实体表里，所以关系指向人物时要跨表查名字。
-#[test]
-fn entities_relations_and_deletion() {
+fn step_entities_relations_and_deletion() {
     let db = TempWork::new("relation");
     let hero = db.create_character("林渊").unwrap();
     let sword = db.create_entity(EntityKind::Item, "断剑").unwrap();
@@ -217,10 +205,8 @@ fn entities_relations_and_deletion() {
     db.delete_character(hero.id).unwrap();
     assert_eq!(db.relation(to_city.id).unwrap(), None);
 }
-
 /// 伏笔账本按状态排序：没埋下的排前面，已兑现的排后面。
-#[test]
-fn foreshadowings_are_ordered_as_a_ledger() {
+fn step_foreshadowings_are_ordered_as_a_ledger() {
     let db = TempWork::new("foreshadow");
     let a = db.create_foreshadowing("玉佩", "母亲留下的玉佩会发光").unwrap();
     let b = db.create_foreshadowing("老仆", "老仆其实会武").unwrap();
@@ -249,10 +235,8 @@ fn foreshadowings_are_ordered_as_a_ledger() {
     db.delete_foreshadowing(a.id).unwrap();
     assert_eq!(db.foreshadowings().unwrap().len(), 1);
 }
-
 /// 设定文档是一棵文件夹树，删文件夹连带删里面的文档。
-#[test]
-fn documents_form_a_folder_tree() {
+fn step_documents_form_a_folder_tree() {
     let db = TempWork::new("document");
     let folder = db.create_document(None, true, "世界观").unwrap();
     let doc = db.create_document(Some(folder.id), false, "力量体系").unwrap();
@@ -264,12 +248,8 @@ fn documents_form_a_folder_tree() {
     db.delete_document(folder.id).unwrap();
     assert_eq!(db.documents().unwrap().len(), 0);
 }
-
-/// 版本历史：最新在前，裁剪时至少留一条，回滚本身也留快照。
-///
 /// 「回滚也能再回滚」靠的是回滚前先把当前内容存一份。
-#[test]
-fn revisions_are_newest_first_and_pruned() {
+fn step_revisions_are_newest_first_and_pruned() {
     let db = TempWork::new("revision");
     let chapter = db.create_chapter(None, ChapterKind::Chapter, "第一章", None).unwrap();
     db.add_revision(chapter.id, "第一章", "初稿", ChangeSource::Manual)
@@ -289,10 +269,8 @@ fn revisions_are_newest_first_and_pruned() {
     db.delete_chapter(chapter.id).unwrap();
     assert!(db.revisions(chapter.id).unwrap().is_empty());
 }
-
 /// 故事状态只追加，取最近几份。
-#[test]
-fn story_states_keep_the_latest_snapshots() {
+fn step_story_states_keep_the_latest_snapshots() {
     let db = TempWork::new("story");
     for i in 0..5 {
         db.add_story_state(None, &format!("第 {i} 份"), &serde_json::json!({ "i": i }))
@@ -303,10 +281,8 @@ fn story_states_keep_the_latest_snapshots() {
     assert_eq!(states[0].state_summary, "第 4 份");
     assert_eq!(states[0].state_payload["i"], 4);
 }
-
 /// 会话与消息：消息带角色、说话人、用量与工具调用。
-#[test]
-fn sessions_and_messages_round_trip() {
+fn step_sessions_and_messages_round_trip() {
     let db = TempWork::new("session");
     let session = db.create_session("  构思  ", SessionMode::Theater, None, None).unwrap();
     assert_eq!(session.session_title, "构思");
@@ -355,12 +331,8 @@ fn sessions_and_messages_round_trip() {
     db.delete_session(session.id).unwrap();
     assert!(db.messages(session.id).unwrap().is_empty());
 }
-
-/// 规则、记忆、待办、灵感：四种挂在作品上的东西。
-///
 /// 记忆的语义最特别：内容重复不算新增，来源会话没了也不拒绝这条记忆。
-#[test]
-fn rules_memories_tasks_and_tips_round_trip() {
+fn step_rules_memories_tasks_and_tips_round_trip() {
     let db = TempWork::new("misc");
     let session = db.create_session("构思", SessionMode::Chat, None, None).unwrap();
     let rule = db.create_rule("  不写破折号  ", "正文中不用「——」。").unwrap();
@@ -434,12 +406,8 @@ fn rules_memories_tasks_and_tips_round_trip() {
     db.delete_tip(tip.id).unwrap();
     assert!(db.tips().unwrap().is_empty());
 }
-
-/// 技能的安装、升级与历史。
-///
 /// 同一个调用名只能装一次；再次安装要么报错，要么升级并留一条历史。
-#[test]
-fn skills_install_upgrade_and_keep_history() {
+fn step_skills_install_upgrade_and_keep_history() {
     let db = TempWork::new("skill");
     let (installed, existed) = db.install_skill(&sample_skill("chapter-writing", "v1"), false).unwrap();
     assert!(!existed);
@@ -490,10 +458,8 @@ fn skills_install_upgrade_and_keep_history() {
     db.set_skill_state(installed.id, false, false).unwrap();
     assert!(!db.skill(installed.id).unwrap().unwrap().is_enabled);
 }
-
 /// 章节按卷章顺序编号写出，卷号重排、章号在卷内连续。
-#[test]
-fn exporting_writes_the_chapters_in_order_with_numbered_headings() {
+fn step_exporting_writes_the_chapters_in_order_with_numbered_headings() {
     let db = TempWork::new("export");
     let volume = db.create_chapter(None, ChapterKind::Volume, "少年游", None).unwrap();
     let mut first = db
@@ -518,10 +484,8 @@ fn exporting_writes_the_chapters_in_order_with_numbered_headings() {
     assert!(!result.export_text.contains("主角离开青石镇。"));
     assert!(result.export_text.find("第一章").unwrap() < result.export_text.find("第二章").unwrap());
 }
-
 /// 编号样式与标题对齐可以切换。
-#[test]
-fn exporting_can_use_arabic_numbers_and_markdown_headings() {
+fn step_exporting_can_use_arabic_numbers_and_markdown_headings() {
     let db = TempWork::new("export-md");
     let volume = db.create_chapter(None, ChapterKind::Volume, "少年游", None).unwrap();
     let mut chapter = db
@@ -540,10 +504,8 @@ fn exporting_can_use_arabic_numbers_and_markdown_headings() {
     assert!(result.export_text.contains("# 第1卷 少年游"), "{}", result.export_text);
     assert!(result.export_text.contains("## 第1章 下山"), "{}", result.export_text);
 }
-
 /// 导出范围可以带上章纲、设定文档与全书大纲。
-#[test]
-fn exporting_can_include_the_outline_and_the_documents() {
+fn step_exporting_can_include_the_outline_and_the_documents() {
     let db = TempWork::new("export-full");
     let mut chapter = db.create_chapter(None, ChapterKind::Chapter, "下山", None).unwrap();
     chapter.chapter_outline = "主角离开青石镇。".to_owned();
@@ -571,10 +533,8 @@ fn exporting_can_include_the_outline_and_the_documents() {
     assert!(result.export_text.contains("【核心前提】"), "{}", result.export_text);
     assert!(result.export_text.contains("断剑里封着剑意。"));
 }
-
 /// 删掉的章节不进导出。
-#[test]
-fn exporting_skips_deleted_chapters() {
+fn step_exporting_skips_deleted_chapters() {
     let db = TempWork::new("export-deleted");
     let mut chapter = db.create_chapter(None, ChapterKind::Chapter, "下山", None).unwrap();
     chapter.chapter_content = "正文".to_owned();
@@ -583,4 +543,39 @@ fn exporting_skips_deleted_chapters() {
     let result = db.export(&ExportOptions::body_only()).unwrap();
     assert_eq!(result.chapter_count, 0);
     assert!(!result.export_text.contains("下山"));
+}
+/// 章节树、字数、审计字段、版本历史与故事状态的长链路。
+#[test]
+fn chapters_audit_revisions_and_story_state_flow() {
+    step_chapters_form_a_tree_with_word_counts();
+    step_audit_columns_record_who_changed_the_chapter();
+    step_revisions_are_newest_first_and_pruned();
+    step_story_states_keep_the_latest_snapshots();
+}
+
+/// 大纲、节拍、人物、实体关系、伏笔与设定文档的完整读写链路。
+#[test]
+fn world_building_data_round_trips() {
+    step_outline_and_beats_round_trip();
+    step_characters_keep_their_full_profile();
+    step_entities_relations_and_deletion();
+    step_foreshadowings_are_ordered_as_a_ledger();
+    step_documents_form_a_folder_tree();
+}
+
+/// 会话消息、规则、记忆、待办、灵感与技能安装升级链路。
+#[test]
+fn agent_session_memory_skill_and_task_flow() {
+    step_sessions_and_messages_round_trip();
+    step_rules_memories_tasks_and_tips_round_trip();
+    step_skills_install_upgrade_and_keep_history();
+}
+
+/// 导出：正文按卷章编号，支持 Markdown 与阿拉伯数字，可选章纲、大纲与文档，跳过已删章节。
+#[test]
+fn exporting_covers_formats_scope_and_deleted_chapters() {
+    step_exporting_writes_the_chapters_in_order_with_numbered_headings();
+    step_exporting_can_use_arabic_numbers_and_markdown_headings();
+    step_exporting_can_include_the_outline_and_the_documents();
+    step_exporting_skips_deleted_chapters();
 }

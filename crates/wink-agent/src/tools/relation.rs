@@ -85,6 +85,7 @@ fn relation_view(relation: &Relation, ctx: &ToolContext<'_>) -> Value {
     })
 }
 
+/// 列出实体的关系。
 pub(crate) fn relation_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let active_only = opt_bool(args, "active_only").unwrap_or(false);
     let relations = match (
@@ -104,6 +105,7 @@ pub(crate) fn relation_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<V
     Ok(json!({ "relations": relations.iter().map(|relation| relation_view(relation, ctx)).collect::<Vec<_>>() }))
 }
 
+/// 新建或修改关系，校验两端存在。
 pub(crate) fn relation_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let source = EntityRef::new(entity_kind(args, "source_kind")?, id_arg(args, "source_id")?);
     let target = EntityRef::new(entity_kind(args, "target_kind")?, id_arg(args, "target_id")?);
@@ -146,6 +148,7 @@ pub(crate) fn relation_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     Ok(json!({ "relation_id": relation.id, "relation_name": relation.relation_name }))
 }
 
+/// 删除一条关系。
 pub(crate) fn relation_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let relation_id = id_arg(args, "relation_id")?;
     ctx.work

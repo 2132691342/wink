@@ -1,6 +1,6 @@
 //! `Anthropic` Messages 协议（`/v1/messages`）。
 //!
-//! 与 `OpenAI` 的差别：系统提示是顶层字段；工具调用参数是 JSON 对象而不是字符串；工具结果作为用户消息里的 `tool_result` 内容块；思考内容以 `thinking` 内容块返回。
+//! 系统提示在顶层，工具参数是 JSON 对象，工具结果是 `tool_result` 块，思考是 `thinking` 块。
 
 use serde_json::{Value, json};
 use wink_core::chat::{ChatMessage, ChatRequest, ChatResult, ChatRole, StreamEvent, ToolCall, Usage};

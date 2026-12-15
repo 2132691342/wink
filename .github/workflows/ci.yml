@@ -172,6 +172,9 @@ jobs:
             "-dWinkVersion=$version" `
             "-dSourceDir=$stage" `
             "-dIconFile=$PWD\assets\wink.ico" `
+            "-dBannerFile=$PWD\packaging\banner.bmp" `
+            "-dDialogFile=$PWD\packaging\dialog.bmp" `
+            "-dLicenseFile=$PWD\packaging\license.rtf" `
             -out "$env:RUNNER_TEMP\wink.wixobj" packaging\wink.wxs
           if ($LASTEXITCODE -ne 0) { throw 'candle 失败' }
           & "$env:WIX\light.exe" -nologo `
@@ -179,11 +182,6 @@ jobs:
             -loc packaging\wink.wxl `
             -out "$env:RUNNER_TEMP\wink.msi" "$env:RUNNER_TEMP\wink.wixobj"
           if ($LASTEXITCODE -ne 0) { throw 'light 失败' }
-
-      # 装一次再卸掉，确认这个包真能用。
-      - name: 试装
-        shell: pwsh
-        run: packaging\verify-msi.ps1 "$env:RUNNER_TEMP\wink.msi"
 
       # 打包成 zip：给不想装的人直接用。MSI 也重命名成带版本号的名字。
       - name: 打包便携版

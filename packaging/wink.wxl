@@ -1,11 +1,112 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  wink 的本地化设置。
+  wink 的本地化设置与安装向导文案。
 
   单独一个 .wxl 文件，用 `light -loc` 传进去：
   它把 MSI 数据库的代码页设成 UTF-8（65001），这样中文的界面文字与快捷方式名
   才不会变成乱码。默认的 1252（西欧）装不下中文。
+  同时覆盖 WixUI_InstallDir 的欢迎、许可、目录、确认与完成页文案。
 -->
 <WixLocalization xmlns="http://schemas.microsoft.com/wix/2006/localization"
                   Codepage="65001"
-                  Culture="zh-CN" />
+                  Culture="zh-CN"
+                  Language="2052">
+
+  <!-- 欢迎页 -->
+  <String Id="WelcomeDlgTitle">欢迎安装 [ProductName]</String>
+  <String Id="WelcomeDlgDescription">AI 小说工作台 · 本地优先 · 开源免费</String>
+  <String Id="WelcomeDlgUpdateTitle">欢迎更新 [ProductName]</String>
+  <String Id="WelcomeDlgUpdateDescription">安装程序会把 [ProductName] 更新到新版本。</String>
+
+  <!-- 许可协议页 -->
+  <String Id="LicenseAgreementDlgTitle">许可协议</String>
+  <String Id="LicenseAgreementDlgDescription">请阅读并接受以下许可协议，再继续安装。</String>
+  <String Id="LicenseAgreementDlgLicenseAcceptedCheckBox">我接受许可协议中的条款(&amp;A)</String>
+
+  <!-- 安装目录页 -->
+  <String Id="InstallDirDlgTitle">选择安装位置</String>
+  <String Id="InstallDirDlgDescription">wink 会安装到下面的文件夹。点「更改」可以换一个位置。</String>
+  <String Id="InstallDirDlgFolderLabel">安装到：</String>
+  <String Id="InstallDirDlgChange">更改(&amp;C)…</String>
+  <String Id="BrowseDlgTitle">更改目标文件夹</String>
+  <String Id="BrowseDlgDescription">选择 wink 的安装文件夹，然后点「确定」。</String>
+  <String Id="BrowseDlgPathLabel">文件夹(&amp;F)：</String>
+  <String Id="BrowseDlgComboLabel">&amp;Look in:</String>
+  <String Id="InvalidDirDlgText">你输入的路径无效，请重新选择。</String>
+
+  <!-- 磁盘空间页 -->
+  <String Id="DiskCostDlgTitle">磁盘空间要求</String>
+  <String Id="DiskCostDlgDescription">确认目标磁盘有足够空间。</String>
+  <String Id="DiskCostDlgText">下面的列表显示每个磁盘的可用空间与 wink 需要的空间。点「上一步」返回，点「下一步」继续。</String>
+  <String Id="OutOfDiskDlgTitle">磁盘空间不足</String>
+  <String Id="OutOfDiskDlgDescription">目标磁盘没有足够空间。</String>
+  <String Id="OutOfDiskDlgText">请释放一些空间，或选择另一个安装位置。</String>
+  <String Id="OutOfRbDiskDlgTitle">需要重启才能继续</String>
+  <String Id="OutOfRbDiskDlgDescription">目标磁盘空间紧张，需要重启后继续安装。</String>
+  <String Id="OutOfRbDiskDlgText">关闭其他程序并释放一些空间后再试。</String>
+
+  <!-- 确认安装页 -->
+  <String Id="VerifyReadyDlgTitle">准备安装</String>
+  <String Id="VerifyReadyDlgDescription">点「安装」开始，或点「上一步」检查设置。</String>
+  <String Id="VerifyReadyDlgInstallTitle">准备安装 [ProductName]</String>
+  <String Id="VerifyReadyDlgInstallText">安装程序已准备好，点「安装」开始把 wink 装到你的电脑上。</String>
+  <String Id="VerifyReadyDlgInstall">安装(&amp;I)</String>
+  <String Id="VerifyReadyDlgUpdateTitle">准备更新 [ProductName]</String>
+  <String Id="VerifyReadyDlgUpdateText">安装程序已准备好，点「更新」把 wink 升级到新版本。</String>
+  <String Id="VerifyReadyDlgUpdate">更新(&amp;U)</String>
+  <String Id="VerifyReadyDlgChangeTitle">准备更改 [ProductName]</String>
+  <String Id="VerifyReadyDlgChangeText">安装程序已准备好，点「更改」更新已安装的功能。</String>
+  <String Id="VerifyReadyDlgChange">更改(&amp;C)</String>
+  <String Id="VerifyReadyDlgRepairTitle">准备修复 [ProductName]</String>
+  <String Id="VerifyReadyDlgRepairText">安装程序已准备好，点「修复」重新安装缺失或损坏的文件。</String>
+  <String Id="VerifyReadyDlgRepair">修复(&amp;R)</String>
+  <String Id="VerifyReadyDlgRemoveTitle">准备卸载 [ProductName]</String>
+  <String Id="VerifyReadyDlgRemoveText">点「卸载」把 wink 从电脑上移除；作品与密钥所在的用户数据目录不会被删除。</String>
+  <String Id="VerifyReadyDlgRemove">卸载(&amp;U)</String>
+
+  <!-- 安装进度页 -->
+  <String Id="ProgressDlgTitleInstalling">正在安装 [ProductName]</String>
+  <String Id="ProgressDlgTextInstalling">请稍候，安装程序正在复制文件并创建快捷方式。</String>
+  <String Id="ProgressDlgTitleChanging">正在更改 [ProductName]</String>
+  <String Id="ProgressDlgTextChanging">请稍候，安装程序正在更新已安装的功能。</String>
+  <String Id="ProgressDlgTitleRepairing">正在修复 [ProductName]</String>
+  <String Id="ProgressDlgTextRepairing">请稍候，安装程序正在修复文件。</String>
+  <String Id="ProgressDlgTitleRemoving">正在卸载 [ProductName]</String>
+  <String Id="ProgressDlgTextRemoving">请稍候，安装程序正在移除 wink。</String>
+  <String Id="ProgressDlgTitleUpdating">正在更新 [ProductName]</String>
+  <String Id="ProgressDlgTextUpdating">请稍候，安装程序正在更新 wink。</String>
+
+  <!-- 完成页 -->
+  <String Id="ExitDialogTitle">已完成 [ProductName] 安装</String>
+  <String Id="ExitDialogDescription">wink 已经装好了，现在可以开始写作。</String>
+  <String Id="ExitDialogUpdateTitle">已完成 [ProductName] 更新</String>
+  <String Id="ExitDialogUpdateDescription">wink 已更新到新版本。</String>
+  <String Id="ExitDialogChangeTitle">已完成 [ProductName] 更改</String>
+  <String Id="ExitDialogChangeDescription">wink 的安装已按你的选择更新。</String>
+  <String Id="ExitDialogRepairTitle">已完成 [ProductName] 修复</String>
+  <String Id="ExitDialogRepairDescription">wink 已修复完成。</String>
+  <String Id="ExitDialogRemoveTitle">已完成 [ProductName] 卸载</String>
+  <String Id="ExitDialogRemoveDescription">wink 已从电脑上移除。</String>
+
+  <!-- 维护页 -->
+  <String Id="MaintenanceWelcomeDlgTitle">[ProductName] 安装维护</String>
+  <String Id="MaintenanceWelcomeDlgDescription">选择要更改、修复还是卸载 wink。</String>
+  <String Id="MaintenanceTypeDlgTitle">更改安装</String>
+  <String Id="MaintenanceTypeDlgDescription">选择要执行的操作。</String>
+  <String Id="SetupTypeDlgTitle">安装类型</String>
+  <String Id="SetupTypeDlgDescription">选择一种安装方式。</String>
+
+  <!-- 取消与错误 -->
+  <String Id="CancelDlgTitle">确定要退出安装吗？</String>
+  <String Id="CancelDlgText">安装尚未完成。点「继续」返回安装，点「退出」放弃并关闭安装程序。</String>
+  <String Id="FatalErrorTitle">[ProductName] 安装失败</String>
+  <String Id="FatalErrorDescription1">安装程序遇到错误，未能完成安装。</String>
+  <String Id="FatalErrorDescription2">请关闭安装程序后重试。</String>
+  <String Id="PrepareDlgTitle">正在准备安装程序</String>
+  <String Id="PrepareDlgDescription">请稍候，安装程序正在准备向导。</String>
+  <String Id="ResumeDlgTitle">继续安装 [ProductName]</String>
+  <String Id="ResumeDlgDescription">安装程序将从上次中断的地方继续。</String>
+  <String Id="FilesInUseTitle">文件正在使用中</String>
+  <String Id="FilesInUseDescription">以下文件正在被其他程序使用，请关闭它们后点「重试」。</String>
+  <String Id="ErrorDlgTitle">安装程序信息</String>
+</WixLocalization>

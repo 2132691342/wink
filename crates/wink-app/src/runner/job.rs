@@ -60,6 +60,7 @@ pub(super) fn execute(job: &Job, cancel: &AtomicBool) -> JobResultOf<()> {
     }
 }
 
+/// 按标识取模型，找不到时返回错误。
 pub fn model_of(store: &Store, model_id: Id) -> JobResultOf<wink_core::ai::Model> {
     store
         .model(model_id)?

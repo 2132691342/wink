@@ -78,11 +78,13 @@ fn character_summary(character: &Character) -> Value {
     })
 }
 
+/// 人物列表。
 pub(crate) fn character_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let characters = ctx.work.characters()?;
     Ok(json!({ "characters": characters.iter().map(character_summary).collect::<Vec<_>>() }))
 }
 
+/// 读取一个人物档案。
 pub(crate) fn character_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let character_id = id_arg(args, "character_id")?;
     let character = ctx
@@ -92,6 +94,7 @@ pub(crate) fn character_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<V
     Ok(serde_json::to_value(&character).map_err(wink_core::Error::from)?)
 }
 
+/// 新建或修改人物档案。
 pub(crate) fn character_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let character_name = str_arg(args, "character_name")?;
     let mut character = match opt_id(args, "character_id") {
@@ -151,6 +154,7 @@ fn apply_character_fields(character: &mut Character, character_fields: &Value) -
     Ok(())
 }
 
+/// 删除人物，连带隐藏其关系。
 pub(crate) fn character_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let character_id = id_arg(args, "character_id")?;
     let character = ctx

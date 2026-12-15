@@ -53,16 +53,19 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// 新建一条创作待办。
 pub(crate) fn task_create(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let task_title = str_arg(args, "task_title")?;
     let task = ctx.work.create_task(task_title, TaskSource::Ai)?;
     Ok(json!({ "task_id": task.id, "task_title": task.task_title }))
 }
 
+/// 列出创作待办。
 pub(crate) fn task_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     Ok(json!({ "tasks": ctx.work.tasks()? }))
 }
 
+/// 修改待办状态。
 pub(crate) fn task_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let task_id = id_arg(args, "task_id")?;
     let task_status = match str_arg(args, "task_status")? {
@@ -75,6 +78,7 @@ pub(crate) fn task_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Val
     Ok(json!({ "task_id": task_id, "task_status": task_status }))
 }
 
+/// 记录一条灵感。
 pub(crate) fn tip_create(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let tip_content = str_arg(args, "tip_content")?;
     let tip = ctx.work.create_tip(tip_content)?;

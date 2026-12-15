@@ -7,6 +7,7 @@ use wink_store::Store;
 
 use super::{JobResult, JobResultOf, deliver, gateway, history, model_of};
 
+/// 从会话提取记忆。
 pub(super) fn extract_memory(
     store: &Store,
     work_id: Id,
@@ -23,6 +24,7 @@ pub(super) fn extract_memory(
     Ok(())
 }
 
+/// 整理全部作品的记忆。
 pub(super) fn dream(store: &Store, model_id: Id, cancel: &AtomicBool) -> JobResultOf<()> {
     let model_id = store
         .resolve_slot(wink_core::ai::Slot::Dream)?

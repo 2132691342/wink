@@ -55,6 +55,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// 文档列表。
 pub(crate) fn document_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let documents = ctx.work.documents()?;
     Ok(json!({
@@ -68,6 +69,7 @@ pub(crate) fn document_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     }))
 }
 
+/// 读取一篇设定文档。
 pub(crate) fn document_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let document_id = id_arg(args, "document_id")?;
     let document = ctx
@@ -79,6 +81,7 @@ pub(crate) fn document_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Va
     Ok(serde_json::to_value(&document).map_err(wink_core::Error::from)?)
 }
 
+/// 新建或修改设定文档或文件夹。
 pub(crate) fn document_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let document_title = str_arg(args, "document_title")?;
     let mut document = match opt_id(args, "document_id") {
@@ -102,6 +105,7 @@ pub(crate) fn document_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     Ok(json!({ "document_id": document.id, "document_title": document.document_title }))
 }
 
+/// 删除文档或文件夹及其子项。
 pub(crate) fn document_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let document_id = id_arg(args, "document_id")?;
     let document = ctx

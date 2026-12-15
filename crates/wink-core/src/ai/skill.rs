@@ -1,4 +1,4 @@
-//! 技能、记忆、会话、消息、权限与用量：技能与记忆存在作品库里，会话与消息也在作品库里。
+//! 技能、记忆、会话、消息、权限与用量：技能、记忆、会话与消息存在作品库，权限与用量存在全局库。
 
 use serde::{Deserialize, Serialize};
 
@@ -340,7 +340,7 @@ pub struct Session {
     pub agent_id: Option<Id>,
     /// 使用的模型。
     pub model_id: Option<Id>,
-    /// 会话配置（议事厅的专家与轮数、小剧场的角色等），JSON 对象。
+    /// 会话配置（角色、轮数等），JSON 对象。
     pub session_config: serde_json::Value,
     /// 创建时间，Unix 毫秒。
     pub created_at: i64,

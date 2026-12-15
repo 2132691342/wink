@@ -1,3 +1,5 @@
+//! 工作区状态测试：打开、自动保存、切章保存、会话结果与快捷动作。
+
 use crate::runner::{Job, JobResult, JobTag};
 use crate::workspace::history;
 use crate::workspace::state::AUTOSAVE_IDLE_MS;
@@ -28,8 +30,7 @@ fn fixture() -> Fixture {
     Fixture { store, root }
 }
 
-#[test]
-fn a_new_workspace_opens_the_first_chapter() {
+fn step_a_new_workspace_opens_the_first_chapter() {
     let fixture = fixture();
     let work = fixture.store.create_work("测试", "").unwrap();
     let db = fixture.store.open_work(work.id).unwrap();
@@ -45,9 +46,7 @@ fn a_new_workspace_opens_the_first_chapter() {
     assert!(workspace.expanded.contains(&volume.id));
     assert_eq!(workspace.model, None);
 }
-
-#[test]
-fn autosave_waits_for_the_typing_to_settle() {
+fn step_autosave_waits_for_the_typing_to_settle() {
     let fixture = fixture();
     let work = fixture.store.create_work("测试", "").unwrap();
     let db = fixture.store.open_work(work.id).unwrap();
@@ -77,9 +76,7 @@ fn autosave_waits_for_the_typing_to_settle() {
     // 没有新改动时不会反复写。
     assert!(!workspace.poll_autosave());
 }
-
-#[test]
-fn switching_chapters_saves_the_draft_first() {
+fn step_switching_chapters_saves_the_draft_first() {
     let fixture = fixture();
     let work = fixture.store.create_work("测试", "").unwrap();
     let db = fixture.store.open_work(work.id).unwrap();
@@ -104,9 +101,7 @@ fn switching_chapters_saves_the_draft_first() {
     assert_eq!(saved.chapter_content, "没保存的一段", "切章前自动保存");
     assert_eq!(workspace.db.chapter(second.id).unwrap().unwrap().chapter_content, "");
 }
-
-#[test]
-fn saving_writes_the_draft_once_and_refreshes_the_word_count() {
+fn step_saving_writes_the_draft_once_and_refreshes_the_word_count() {
     let fixture = fixture();
     let work = fixture.store.create_work("测试", "").unwrap();
     let db = fixture.store.open_work(work.id).unwrap();
@@ -131,9 +126,7 @@ fn saving_writes_the_draft_once_and_refreshes_the_word_count() {
     assert!(workspace.save_chapter(&fixture.store));
     assert_eq!(workspace.db.revisions(chapter.id).unwrap().len(), 1);
 }
-
-#[test]
-fn sending_stores_the_user_message_and_returns_a_job() {
+fn step_sending_stores_the_user_message_and_returns_a_job() {
     let fixture = fixture();
     let work = fixture.store.create_work("测试", "").unwrap();
     let db = fixture.store.open_work(work.id).unwrap();
@@ -171,9 +164,7 @@ fn sending_stores_the_user_message_and_returns_a_job() {
     assert!(fresh.send("写一段".to_owned()).is_none());
     assert!(fresh.messages.is_empty());
 }
-
-#[test]
-fn job_results_are_applied_to_the_session() {
+fn step_job_results_are_applied_to_the_session() {
     let fixture = fixture();
     let work = fixture.store.create_work("测试", "").unwrap();
     let db = fixture.store.open_work(work.id).unwrap();
@@ -236,9 +227,7 @@ fn job_results_are_applied_to_the_session() {
     assert!(workspace.streaming.is_empty());
     assert!(workspace.steps.is_empty());
 }
-
-#[test]
-fn action_results_are_held_until_applied() {
+fn step_action_results_are_held_until_applied() {
     let fixture = fixture();
     let work = fixture.store.create_work("测试", "").unwrap();
     let db = fixture.store.open_work(work.id).unwrap();
@@ -264,10 +253,7 @@ fn action_results_are_held_until_applied() {
     assert_eq!(action.result_text, "他走了，头也不回。");
     assert_eq!(action.trace_counts, Some((2, 0)));
 }
-
-/// 导航分区的名称与图标都有值；时间戳按本地日期显示，纪元之前也不乱。
-#[test]
-fn navigation_and_time_formatting_are_defined() {
+fn step_navigation_and_time_formatting_are_defined() {
     for nav in Nav::ALL {
         assert!(!nav.label().is_empty());
         let _ = nav.icon();
@@ -278,4 +264,21 @@ fn navigation_and_time_formatting_are_defined() {
     // 2026-01-02 03:04（UTC）。
     assert_eq!(history::format_time(1_767_323_040_000), "2026-01-02 03:04");
     assert_eq!(history::format_time(-1000), "1969-12-31 23:59");
+}
+/// 工作区打开、自动保存、切章保存、保存快照与字数刷新。
+#[test]
+fn workspace_open_autosave_switch_and_save_flow() {
+    step_a_new_workspace_opens_the_first_chapter();
+    step_autosave_waits_for_the_typing_to_settle();
+    step_switching_chapters_saves_the_draft_first();
+    step_saving_writes_the_draft_once_and_refreshes_the_word_count();
+}
+
+/// 发送消息、后台结果落地、快捷动作与导航/时间格式化。
+#[test]
+fn workspace_chat_job_results_and_actions_flow() {
+    step_sending_stores_the_user_message_and_returns_a_job();
+    step_job_results_are_applied_to_the_session();
+    step_action_results_are_held_until_applied();
+    step_navigation_and_time_formatting_are_defined();
 }

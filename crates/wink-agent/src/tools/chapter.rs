@@ -134,11 +134,13 @@ fn chapter_summary(chapter: &Chapter) -> Value {
     })
 }
 
+/// 列出章节树。
 pub(crate) fn chapter_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapters = ctx.work.chapters()?;
     Ok(json!({ "chapters": chapters.iter().map(chapter_summary).collect::<Vec<_>>() }))
 }
 
+/// 读取一章，正文支持按字符偏移分页。
 pub(crate) fn chapter_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
     let chapter = ctx
@@ -179,6 +181,7 @@ pub(crate) fn chapter_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Val
     }))
 }
 
+/// 新建卷、章或番外，校验父子关系。
 pub(crate) fn chapter_create(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_title = str_arg(args, "chapter_title")?;
     let chapter_kind = match args.get("chapter_kind").and_then(Value::as_str).unwrap_or("chapter") {
@@ -211,6 +214,7 @@ pub(crate) fn chapter_create(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
     }))
 }
 
+/// 修改章节字段，改正文时先留版本快照。
 pub(crate) fn chapter_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
     let mut chapter = ctx
@@ -279,6 +283,7 @@ pub(crate) fn chapter_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
     }))
 }
 
+/// 删除章节，连带隐藏子章节。
 pub(crate) fn chapter_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
     let chapter = ctx
@@ -290,6 +295,7 @@ pub(crate) fn chapter_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
     Ok(json!({ "deleted_chapter_id": chapter_id, "chapter_title": chapter.chapter_title }))
 }
 
+/// 列出章节的版本历史。
 pub(crate) fn chapter_revisions(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
     let revisions = ctx.work.revisions(chapter_id)?;
@@ -303,6 +309,7 @@ pub(crate) fn chapter_revisions(args: &Value, ctx: &ToolContext<'_>) -> ToolResu
     }))
 }
 
+/// 把章节恢复到指定历史版本。
 pub(crate) fn chapter_restore(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
     let revision_id = id_arg(args, "revision_id")?;

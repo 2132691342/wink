@@ -71,12 +71,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// 读取全书大纲与节拍。
 pub(crate) fn outline_get(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let outline = ctx.work.outline()?;
     let beats = ctx.work.beats()?;
     Ok(json!({ "outline": outline, "beats": beats }))
 }
 
+/// 保存全书大纲。
 pub(crate) fn outline_set(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let mut outline = ctx.work.outline()?;
     let mut changed = Vec::new();
@@ -107,6 +109,7 @@ pub(crate) fn outline_set(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Val
     Ok(json!({ "changed": changed }))
 }
 
+/// 新建或修改时间线节拍。
 pub(crate) fn beat_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let beat_timepoint = str_arg(args, "beat_timepoint")?;
     let mut beat: Beat = match opt_id(args, "beat_id") {

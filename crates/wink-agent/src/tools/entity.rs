@@ -58,6 +58,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// 实体列表。
 pub(crate) fn entity_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let entities = match args.get("entity_kind").and_then(Value::as_str) {
         Some(_) => ctx.work.entities_of(entity_kind(args, "entity_kind")?)?,
@@ -75,6 +76,7 @@ pub(crate) fn entity_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Val
     }))
 }
 
+/// 读取一个实体。
 pub(crate) fn entity_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let entity_id = id_arg(args, "entity_id")?;
     let entity = ctx
@@ -84,6 +86,7 @@ pub(crate) fn entity_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Valu
     Ok(serde_json::to_value(&entity).map_err(wink_core::Error::from)?)
 }
 
+/// 新建或修改实体。
 pub(crate) fn entity_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let entity_name = str_arg(args, "entity_name")?;
     let kind = entity_kind(args, "entity_kind")?;
@@ -119,6 +122,7 @@ pub(crate) fn entity_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<V
     Ok(json!({ "entity_id": entity.id, "entity_kind": entity.entity_kind, "entity_name": entity.entity_name }))
 }
 
+/// 删除实体及其关系。
 pub(crate) fn entity_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let entity_id = id_arg(args, "entity_id")?;
     let entity = ctx

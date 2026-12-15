@@ -33,8 +33,7 @@ fn rule(
 }
 
 /// 默认按效果分；范围越具体越优先：会话 > 作品 > 全局。
-#[test]
-fn defaults_follow_the_effect_and_more_specific_scopes_win() {
+fn step_defaults_follow_the_effect_and_more_specific_scopes_win() {
     assert_eq!(default_permission(&def("chapter_get")), Permission::Allow);
     assert_eq!(default_permission(&def("chapter_update")), Permission::Ask);
     assert_eq!(default_permission(&def("chapter_delete")), Permission::Ask);
@@ -70,10 +69,8 @@ fn defaults_follow_the_effect_and_more_specific_scopes_win() {
         Permission::Deny
     );
 }
-
 /// 具体程度：同名工具 > 命名空间，指定动作 > 全部动作。
-#[test]
-fn the_most_specific_rule_wins() {
+fn step_the_most_specific_rule_wins() {
     let rules = [
         rule("chapter", "*", Permission::Allow, PermissionScope::Global, None),
         rule(
@@ -104,10 +101,8 @@ fn the_most_specific_rule_wins() {
     assert_eq!(resolve(&rules, &def("chapter_update"), None, None), Permission::Deny);
     assert_eq!(resolve(&rules, &def("chapter_get"), None, None), Permission::Allow);
 }
-
 /// 一样具体时取更严格的那条：拒绝 > 询问 > 放行；别的工具的规则不管，「仅这一次」不参与匹配。
-#[test]
-fn equal_rules_take_the_stricter_permission() {
+fn step_equal_rules_take_the_stricter_permission() {
     let rules = [
         rule("chapter_update", "*", Permission::Allow, PermissionScope::Global, None),
         rule(
@@ -127,10 +122,8 @@ fn equal_rules_take_the_stricter_permission() {
     assert_eq!(resolve(&rules, &def("character_upsert"), None, None), Permission::Deny);
     assert_eq!(resolve(&[], &def("chapter_update"), None, None), Permission::Ask);
 }
-
 /// 审批结果落成规则：仅这一次不记，其余按范围记。
-#[test]
-fn approved_decisions_are_written_as_rules() {
+fn step_approved_decisions_are_written_as_rules() {
     let store = Store::in_memory(Paths::new(std::env::temp_dir().join("wink-permission-test"))).unwrap();
     remember(&store, ApprovalDecision::AllowOnce, "chapter_update", Some(7), Some(42)).unwrap();
     assert!(store.tool_permissions().unwrap().is_empty());
@@ -193,4 +186,13 @@ fn remember(
     session_id: Option<Id>,
 ) -> wink_agent::Result<()> {
     wink_agent::permission::remember(store, decision, tool_name, work_id, session_id)
+}
+
+/// 权限判定：默认按效果、作用范围与具体程度优先级、同具体取严格、审批落库与应答者。
+#[test]
+fn permission_resolution_and_approval_rules_flow() {
+    step_defaults_follow_the_effect_and_more_specific_scopes_win();
+    step_the_most_specific_rule_wins();
+    step_equal_rules_take_the_stricter_permission();
+    step_approved_decisions_are_written_as_rules();
 }

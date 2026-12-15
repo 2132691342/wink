@@ -5,6 +5,7 @@
 mod ai_panel;
 mod chapter;
 mod character;
+mod detail_kit;
 mod document;
 mod editor;
 mod export;

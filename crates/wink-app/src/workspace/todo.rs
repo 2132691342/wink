@@ -1,93 +1,153 @@
 //! 创作待办：三列看板（待办 / 进行中 / 已完成），可以直接改状态。
 
-use cpui::Ui;
+use cpui::{IconName, Style, Ui};
 use wink_core::model::{Task, TaskSource, TaskStatus};
 
 use crate::button::{ButtonLook, ButtonSize, ButtonSpec, button};
+use crate::theme::{accent_tint, card_shadow};
+use crate::ui_kit;
 
 use super::Workspace;
+use super::detail_kit::detail_header;
 
 /// 左侧导航里的待办速览：还没做完的有几条。
 pub(super) fn todo_list(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     let theme = ui.theme();
     let tasks = workspace.db.tasks().unwrap_or_default();
     let open = tasks.iter().filter(|task| task.task_status != TaskStatus::Done).count();
-    ui.row()
+    ui.column()
         .w_fill()
+        .p(10)
         .gap(6)
-        .items_center()
-        .px(4)
-        .py(3)
-        .rounded_md()
-        .hover(|s| s.bg(theme.surface))
+        .bg(theme.background)
+        .rounded(10)
         .children(|ui| {
-            ui.text(format!("未完成 {open} 条")).text_sm();
+            ui.row().w_fill().gap(6).items_center().children(|ui| {
+                ui.icon(IconName::SquareCheck).size(14).text_color(theme.accent);
+                ui.text(format!("未完成 {open} 条")).text_sm().font_bold();
+            });
+            ui.text(format!("共 {} 条待办", tasks.len())).muted().text_sm();
         });
 }
 
 /// 待办看板的主区。
 pub(super) fn todo_detail(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     let theme = ui.theme();
-    ui.title("创作待办");
-    ui.text("想写但还没写的，都放这儿。点一下状态就能挪到下一列。")
-        .muted()
-        .text_sm();
-
-    // 新建一条。
-    ui.row().w_fill().gap(8).items_center().children(|ui| {
-        ui.text_input(&mut workspace.new_task)
-            .placeholder("要做什么？")
-            .w_fill();
-        let empty = workspace.new_task.trim().is_empty();
-        let spec = ButtonSpec::new("添加").look(ButtonLook::Outline).disabled(empty);
-        if button(ui, "task-add", spec)
-            && workspace
-                .db
-                .create_task(workspace.new_task.trim(), TaskSource::Manual)
-                .is_ok()
-        {
-            workspace.new_task.clear();
-            workspace.reload();
-        }
-    });
-
-    let tasks = workspace.db.tasks().unwrap_or_default();
-    if tasks.is_empty() {
-        ui.empty("还没有待办").description("上面写一句要做什么，添加进来。");
-        return;
-    }
-
-    ui.row().w_fill().gap(12).items_stretch().children(|ui| {
-        for status in TaskStatus::ALL {
-            let column: Vec<Task> = tasks
-                .iter()
-                .filter(|task| task.task_status == status)
-                .cloned()
-                .collect();
-            ui.column()
+    ui.column().fill().p(20).gap(14).children(|ui| {
+        detail_header(
+            ui,
+            IconName::SquareCheck,
+            "创作待办",
+            "想写但还没写的都放这儿，点一下状态就能挪到下一列。",
+            |_| {},
+        );
+        ui.container(
+            Style::row()
                 .w_fill()
-                .gap(6)
                 .p(10)
-                .bg(theme.muted)
-                .rounded_lg()
+                .gap(8)
+                .items_center()
+                .bg(theme.surface)
+                .border(1, theme.border)
+                .rounded(12),
+        )
+        .children(|ui| {
+            let input = ui
+                .text_input(&mut workspace.new_task)
+                .placeholder("要做什么？比如：把第三章的钩子改狠一点")
+                .w_fill();
+            let submitted = input.submitted();
+            let empty = workspace.new_task.trim().is_empty();
+            let spec = ButtonSpec::new("添加")
+                .icon(IconName::Plus)
+                .look(ButtonLook::Outline)
+                .disabled(empty);
+            if (button(ui, "task-add", spec) || submitted)
+                && !empty
+                && workspace
+                    .db
+                    .create_task(workspace.new_task.trim(), TaskSource::Manual)
+                    .is_ok()
+            {
+                workspace.new_task.clear();
+                workspace.reload();
+            }
+        });
+
+        let tasks = workspace.db.tasks().unwrap_or_default();
+        if tasks.is_empty() {
+            ui_kit::empty_state(
+                ui,
+                IconName::SquareCheck,
+                "还没有待办",
+                "上面写一句要做什么，添加进来。",
+                |_| {},
+            );
+            return;
+        }
+
+        ui.row().w_fill().gap(12).items_stretch().children(|ui| {
+            for status in TaskStatus::ALL {
+                let column: Vec<Task> = tasks
+                    .iter()
+                    .filter(|task| task.task_status == status)
+                    .cloned()
+                    .collect();
+                ui.container(
+                    Style::column()
+                        .w_fill()
+                        .gap(8)
+                        .p(12)
+                        .bg(theme.background)
+                        .border(1, theme.border)
+                        .rounded(14),
+                )
                 .children(|ui| {
                     ui.row().w_fill().gap(6).items_center().children(|ui| {
-                        ui.text(status.label()).font_bold();
-                        ui.badge(column.len().to_string());
+                        let (tone, label) = status_header(status);
+                        ui.badge(label).tone(tone);
+                        ui.spacer();
+                        ui.spacer();
+                        ui.text(column.len().to_string()).muted().text_sm().tabular_nums(true);
                     });
                     for task in &column {
                         todo_row(workspace, task, ui);
                     }
+                    if column.is_empty() {
+                        ui.text("空").muted().text_sm().mx(2);
+                    }
                 });
-        }
+            }
+        });
     });
+    let _ = accent_tint(&theme);
+}
+
+/// 列头的徽标配色与短标签。
+fn status_header(status: TaskStatus) -> (cpui::Tone, &'static str) {
+    match status {
+        TaskStatus::Todo => (cpui::Tone::Neutral, "待办"),
+        TaskStatus::Doing => (cpui::Tone::Accent, "进行中"),
+        TaskStatus::Done => (cpui::Tone::Success, "已完成"),
+    }
 }
 
 /// 一条待办：标题、来源、状态按钮与删除。
 fn todo_row(workspace: &mut Workspace, task: &Task, ui: &mut Ui<'_>) {
+    let theme = ui.theme();
     let mut moved = None;
     let mut removed = false;
-    ui.card().gap(4).children(|ui| {
+    ui.container(
+        Style::column()
+            .w_fill()
+            .p(10)
+            .gap(6)
+            .bg(theme.surface)
+            .border(1, theme.border)
+            .rounded(10)
+            .shadow(6, 1, card_shadow(&theme)),
+    )
+    .children(|ui| {
         ui.text(&task.task_title).text_sm();
         ui.row().w_fill().gap(6).items_center().children(|ui| {
             if !task.task_source.label().is_empty() {

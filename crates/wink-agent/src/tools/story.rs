@@ -39,12 +39,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// 读取最近的故事进度快照。
 pub(crate) fn story_state(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let read_limit = opt_i64(args, "read_limit").unwrap_or(3).clamp(1, 20) as usize;
     let states = ctx.work.story_states(read_limit)?;
     Ok(json!({ "story_states": states }))
 }
 
+/// 追加一份故事进度快照。
 pub(crate) fn story_state_add(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let state_summary = str_arg(args, "state_summary")?;
     let state_payload = args.get("state_payload").cloned().unwrap_or_else(|| json!({}));
@@ -57,6 +59,7 @@ pub(crate) fn story_state_add(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     Ok(json!({ "state_id": state_id }))
 }
 
+/// 列出作品级规则。
 pub(crate) fn rule_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
     Ok(json!({ "rules": ctx.work.rules()? }))
 }

@@ -1,11 +1,64 @@
-//! 四种协议适配器：请求怎么写、流怎么读、响应怎么解析。四个适配器对外是同一套函数名，
-//! 所以每个协议各用一个测试走完整条链路：端点 → 请求体 → 流式增量 → 整段响应 → 模型列表。
+//! 模型网关：SSE 读取、协议适配、HTTP 客户端与错误处理。
 
-use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use wink_core::chat::{ChatMessage, ChatRequest, ChatRole, StreamEvent, ToolCall, ToolSpec, Usage};
+use serde_json::json;
 
-use wink_ai::{anthropic, gemini, openai, responses};
+use wink_ai::sse::{SseEvent, events, json_data, truncate};
+use wink_ai::{Client, Collector, Endpoint, Error, Gateway, anthropic, gemini, openai, responses};
+use wink_core::ai::Protocol;
+use wink_core::chat::{
+    ChatMessage, ChatModel, ChatRequest, ChatResult, ChatRole, StreamEvent, ToolCall, ToolSpec, Usage,
+};
+
+/// 一个只服务一次请求的本地 HTTP 服务：读完整请求后返回 `response`。
+fn serve_once(response: String) -> (String, std::thread::JoinHandle<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let read = stream.read(&mut chunk).unwrap();
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&chunk[..read]);
+            if request_is_complete(&request) {
+                break;
+            }
+        }
+        stream.write_all(response.as_bytes()).unwrap();
+        stream.flush().unwrap();
+        String::from_utf8_lossy(&request).into_owned()
+    });
+    (url, handle)
+}
+
+/// 请求头是否已经收齐（并且按 `Content-Length` 收完了正文）。
+fn request_is_complete(request: &[u8]) -> bool {
+    let Some(headers_end) = request.windows(4).position(|window| window == b"\r\n\r\n") else {
+        return false;
+    };
+    let headers = String::from_utf8_lossy(&request[..headers_end]).to_ascii_lowercase();
+    let length: usize = headers
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(0);
+    request.len() >= headers_end + 4 + length
+}
+
+/// 造一个 HTTP 响应。
+fn http(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
 
 /// 一个带系统提示、一条用户消息、一个工具定义的请求。
 fn request() -> ChatRequest {
@@ -568,16 +621,302 @@ fn responses_api_round_trips() {
     assert_eq!(responses::parse_models(&json!({ "data": [{ "id": "a" }] })), ["a"]);
 }
 
-/// 四个协议对外形状一致：都能给出对象请求体，都能读模型列表。
+/// SSE 流按空行切事件，容忍行格式细节，取消与坏数据明确报错。
 #[test]
-fn every_protocol_shares_the_same_shape() {
-    let bodies: [Value; 4] = [
-        openai::body(&request(), true),
-        anthropic::body(&request(), true),
-        gemini::body(&request()),
-        responses::body(&request(), true),
-    ];
-    for body in bodies {
-        assert!(body.is_object());
+fn sse_reader_splits_events_tolerates_details_and_stops_on_cancel_or_bad_data() {
+    let collect = |text: &str| {
+        let mut out = Vec::new();
+        events(text.as_bytes(), &AtomicBool::new(false), |event| {
+            out.push(event);
+            Ok(())
+        })
+        .unwrap();
+        out
+    };
+
+    let streamed = collect("data: {\"a\":1}\n\ndata: {\"b\":2}\n\n");
+    assert_eq!(
+        streamed,
+        [
+            SseEvent {
+                event_name: String::new(),
+                event_data: "{\"a\":1}".to_owned()
+            },
+            SseEvent {
+                event_name: String::new(),
+                event_data: "{\"b\":2}".to_owned()
+            }
+        ]
+    );
+    let multiline = collect("data: one\ndata: two\n");
+    assert_eq!(multiline.len(), 1);
+    assert_eq!(multiline[0].event_data, "one\ntwo");
+    let named = collect("event: content_block_delta\ndata: {\"x\":1}\n\nevent: message_stop\ndata: {}\n\n");
+    assert_eq!(
+        (named[0].event_name.as_str(), named[0].event_data.as_str()),
+        ("content_block_delta", "{\"x\":1}")
+    );
+    assert_eq!(named[1].event_name, "message_stop");
+    assert!(collect("event: ping\n\n").is_empty());
+    let next_name = collect("event: a\n\nevent: b\ndata: x\n\n");
+    assert_eq!((next_name.len(), next_name[0].event_name.as_str()), (1, "b"));
+
+    let tolerated = collect(": keep-alive\r\nevent: message\r\nid: 7\r\ndata: hello\r\n\r\ndata: bye\r\n\r\n");
+    assert_eq!(tolerated.len(), 2);
+    assert_eq!(
+        (tolerated[0].event_name.as_str(), tolerated[0].event_data.as_str()),
+        ("message", "hello")
+    );
+    assert_eq!(tolerated[1].event_data, "bye");
+    assert_eq!(collect("data:x\n\n")[0].event_data, "x");
+    assert!(collect("database: x\n\n").is_empty());
+    assert!(collect("").is_empty());
+    assert!(collect("\n\n\n").is_empty());
+
+    let cancel = AtomicBool::new(true);
+    assert!(matches!(
+        events("data: x\n\n".as_bytes(), &cancel, |_| Ok(())),
+        Err(Error::Cancelled)
+    ));
+    assert!(matches!(
+        events([0xff, 0xfe, b'\n'].as_slice(), &AtomicBool::new(false), |_| Ok(())),
+        Err(Error::Parse(_))
+    ));
+    assert_eq!(json_data("[DONE]").unwrap(), None);
+    assert_eq!(json_data("  ").unwrap(), None);
+    assert_eq!(json_data(" {\"a\":1} ").unwrap(), Some(serde_json::json!({ "a": 1 })));
+    assert!(json_data("{oops").is_err());
+    assert_eq!(truncate("你好世界", 4), "你好世界");
+    assert_eq!(truncate("你好世界", 2), "你好…");
+}
+
+/// 配置校验、地址归一、错误分类、取消与事件累积。
+#[test]
+fn configuration_errors_cancellation_and_event_collection_hold() {
+    let client = Client::new();
+    let cancel = AtomicBool::new(false);
+    for endpoint in [
+        Endpoint::new(Protocol::OpenAi, "", "k"),
+        Endpoint::new(Protocol::OpenAi, "api.openai.com/v1", "k"),
+        Endpoint::new(Protocol::OpenAi, "https://api.openai.com/v1", "  "),
+    ] {
+        assert!(matches!(
+            client.chat(&endpoint, &request(), &cancel, &mut |_| {}),
+            Err(Error::Config(_))
+        ));
+        assert!(matches!(client.models(&endpoint), Err(Error::Config(_))));
     }
+    assert!(
+        Endpoint::new(Protocol::OpenAi, "https://api.openai.com/v1", "k")
+            .validate()
+            .is_ok()
+    );
+    use wink_ai::{has_endpoint, strip_endpoint};
+    assert!(has_endpoint("https://api.openai.com/v1/chat/completions"));
+    assert!(!has_endpoint("https://api.openai.com/v1"));
+    assert_eq!(
+        strip_endpoint("https://api.openai.com/v1/chat/completions"),
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(strip_endpoint("https://api.openai.com/v1"), "https://api.openai.com/v1");
+    assert_eq!(Error::Cancelled.to_string(), "已取消");
+    assert!(Error::Config("地址为空".to_owned()).to_string().contains("地址为空"));
+    assert!(
+        Error::Status {
+            status: 500,
+            body: "boom".to_owned()
+        }
+        .to_string()
+        .contains("500")
+    );
+
+    let (url, handle) = serve_once(http(
+        "401 Unauthorized",
+        "{\"error\":{\"message\":\"invalid api key\"}}",
+    ));
+    let result = client.chat(
+        &Endpoint::new(Protocol::OpenAi, &url, "bad"),
+        &request(),
+        &cancel,
+        &mut |_| {},
+    );
+    handle.join().unwrap();
+    assert!(matches!(&result, Err(Error::Status { status: 401, body }) if body.contains("invalid api key")));
+
+    let (url, handle) = serve_once(http("200 OK", "data: {\"error\":{\"message\":\"rate limited\"}}\n\n"));
+    let result = client.chat(
+        &Endpoint::new(Protocol::OpenAi, &url, "sk-test"),
+        &request(),
+        &cancel,
+        &mut |_| {},
+    );
+    handle.join().unwrap();
+    assert!(matches!(&result, Err(Error::Stream(reason)) if reason.contains("rate limited")));
+
+    let body = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"世界\"}}]}\n\n";
+    let (url, handle) = serve_once(http("200 OK", body));
+    let cancel = AtomicBool::new(false);
+    let result = client.chat(
+        &Endpoint::new(Protocol::OpenAi, &url, "sk-test"),
+        &request(),
+        &cancel,
+        &mut |_| {
+            cancel.store(true, Ordering::Relaxed);
+        },
+    );
+    handle.join().unwrap();
+    assert!(matches!(result, Err(Error::Cancelled)));
+
+    let (url, handle) = serve_once(http(
+        "200 OK",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"经由接口\"}}]}\n\n",
+    ));
+    let gateway = Gateway::new(Endpoint::new(Protocol::OpenAi, &url, "sk-test"));
+    let result: ChatResult = gateway
+        .stream(&request(), &AtomicBool::new(false), &mut |_| {})
+        .unwrap();
+    handle.join().unwrap();
+    assert_eq!(result.reply_message.message_content, "经由接口");
+    assert_eq!(result.reply_message.message_role, wink_core::chat::ChatRole::Assistant);
+    assert!(result.reply_message.tool_calls.is_empty());
+
+    let mut seen = Vec::new();
+    let mut record = |event| seen.push(event);
+    let mut collector = Collector::new(&mut record);
+    collector.push(StreamEvent::Text("a".to_owned()));
+    collector.push(StreamEvent::Reasoning("r".to_owned()));
+    collector.push(StreamEvent::ToolCall(ToolCall {
+        tool_call_id: "c".to_owned(),
+        tool_name: "t".to_owned(),
+        tool_arguments: "{}".to_owned(),
+    }));
+    collector.push(StreamEvent::Usage(Usage {
+        input_tokens: 1,
+        ..Usage::default()
+    }));
+    collector.push(StreamEvent::Usage(Usage {
+        output_tokens: 2,
+        ..Usage::default()
+    }));
+    let result = collector.into_result();
+    assert_eq!(result.reply_message.message_content, "a");
+    assert_eq!(result.reply_message.reasoning_content.as_deref(), Some("r"));
+    assert_eq!(result.reply_message.tool_calls.len(), 1);
+    assert_eq!(
+        result.token_usage.unwrap(),
+        Usage {
+            input_tokens: 1,
+            output_tokens: 2,
+            ..Usage::default()
+        }
+    );
+    assert_eq!(seen.len(), 5);
+}
+
+/// 流式、非流式、模型列表与各协议的请求头/路径。
+#[test]
+fn streaming_non_streaming_models_and_protocol_headers_work() {
+    let client = Client::new();
+    let body = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n\
+                data: {\"choices\":[{\"delta\":{\"content\":\"，世界\"},\"finish_reason\":\"stop\"}]}\n\n\
+                data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2}}\n\n\
+                data: [DONE]\n\n";
+    let (url, handle) = serve_once(http("200 OK", body));
+    let mut seen = Vec::new();
+    let result = client
+        .chat(
+            &Endpoint::new(Protocol::OpenAi, &url, "sk-test"),
+            &request(),
+            &AtomicBool::new(false),
+            &mut |event| seen.push(event),
+        )
+        .unwrap();
+    let sent = handle.join().unwrap().to_ascii_lowercase();
+    assert!(sent.starts_with("post /chat/completions http/1.1"), "{sent}");
+    assert!(sent.contains("authorization: bearer sk-test"), "{sent}");
+    assert!(sent.contains("\"model\": \"test-model\""), "{sent}");
+    assert!(sent.contains("\"stream\": true"), "{sent}");
+    assert_eq!(result.reply_message.message_content, "你好，世界");
+    assert_eq!(
+        result.token_usage.unwrap(),
+        Usage {
+            input_tokens: 3,
+            output_tokens: 2,
+            ..Usage::default()
+        }
+    );
+    assert_eq!(
+        seen,
+        [
+            StreamEvent::Text("你好".to_owned()),
+            StreamEvent::Text("，世界".to_owned()),
+            StreamEvent::Usage(Usage {
+                input_tokens: 3,
+                output_tokens: 2,
+                ..Usage::default()
+            }),
+        ]
+    );
+
+    let body = "event: message_start\ndata: {\"message\":{\"usage\":{\"input_tokens\":5}}}\n\n\
+                event: content_block_start\ndata: {\"content_block\":{\"type\":\"text\"}}\n\n\
+                event: content_block_delta\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"正文\"}}\n\n\
+                event: message_delta\ndata: {\"usage\":{\"output_tokens\":9}}\n\n\
+                event: message_stop\ndata: {}\n\n";
+    let (url, handle) = serve_once(http("200 OK", body));
+    let result = client
+        .chat(
+            &Endpoint::new(Protocol::Anthropic, &url, "sk-ant"),
+            &request(),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
+    let sent = handle.join().unwrap().to_ascii_lowercase();
+    assert!(sent.starts_with("post /v1/messages http/1.1"), "{sent}");
+    assert!(sent.contains("x-api-key: sk-ant"), "{sent}");
+    assert!(sent.contains("anthropic-version: 2023-06-01"), "{sent}");
+    assert_eq!(result.reply_message.message_content, "正文");
+    assert_eq!(
+        result.token_usage.unwrap(),
+        Usage {
+            input_tokens: 5,
+            output_tokens: 9,
+            ..Usage::default()
+        }
+    );
+
+    let (url, handle) = serve_once(http("200 OK", "{\"data\":[{\"id\":\"model-a\"},{\"id\":\"model-b\"}]}"));
+    let models = client
+        .models(&Endpoint::new(Protocol::OpenAi, &url, "sk-test"))
+        .unwrap();
+    let sent = handle.join().unwrap().to_ascii_lowercase();
+    assert!(sent.starts_with("get /models http/1.1"), "{sent}");
+    assert_eq!(models, ["model-a", "model-b"]);
+
+    let body = "{\"choices\":[{\"message\":{\"content\":\"整段回复\"}}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2}}";
+    let (url, handle) = serve_once(http("200 OK", body));
+    let result = client
+        .complete(&Endpoint::new(Protocol::OpenAi, &url, "sk-test"), &request())
+        .unwrap();
+    let sent = handle.join().unwrap();
+    assert!(sent.contains("\"stream\": false"), "{sent}");
+    assert_eq!(result.reply_message.message_content, "整段回复");
+    assert_eq!(result.token_usage.unwrap().output_tokens, 2);
+
+    let body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"整段\"}]}}]}";
+    let (url, handle) = serve_once(http("200 OK", body));
+    let result = client
+        .complete(
+            &Endpoint::new(Protocol::Gemini, format!("{url}/v1beta"), "key"),
+            &request(),
+        )
+        .unwrap();
+    let sent = handle.join().unwrap().to_ascii_lowercase();
+    assert!(
+        sent.starts_with("post /v1beta/models/test-model/generatecontent http/1.1"),
+        "{sent}"
+    );
+    assert!(sent.contains("x-goog-api-key: key"), "{sent}");
+    assert_eq!(result.reply_message.message_content, "整段");
 }
