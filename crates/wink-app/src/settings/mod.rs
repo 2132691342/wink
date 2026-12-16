@@ -127,7 +127,7 @@ pub const PRESETS: &[(&str, Protocol, &str)] = &[
 /// 设置页的状态。
 pub struct Settings {
     /// 当前分区。
-    pub section: Section,
+    pub settings_section: Section,
     /// 全部供应商。
     pub providers: Vec<wink_core::ai::Provider>,
     /// 全部模型。
@@ -177,7 +177,7 @@ impl Settings {
     /// 空的设置（存储打不开时使用）。
     pub fn empty() -> Settings {
         Settings {
-            section: Section::Providers,
+            settings_section: Section::Providers,
             providers: Vec::new(),
             models: Vec::new(),
             slots: Vec::new(),
@@ -222,16 +222,16 @@ impl Settings {
                 .border(1, theme.border)
                 .children(|ui| {
                     ui.sidebar_label("设置");
-                    for section in Section::ALL {
+                    for section_item in Section::ALL {
                         if ui_kit::nav_row(
                             ui,
-                            ("settings-section", section.label()),
-                            section.icon(),
-                            section.label(),
-                            app.settings.section == section,
+                            ("settings-section", section_item.label()),
+                            section_item.icon(),
+                            section_item.label(),
+                            app.settings.settings_section == section_item,
                             None,
                         ) {
-                            app.settings.section = section;
+                            app.settings.settings_section = section_item;
                             app.settings.reload(&app.store);
                         }
                     }
@@ -255,14 +255,19 @@ impl Settings {
                         .border(1, theme.border),
                 )
                 .children(|ui| {
-                    ui_kit::page_header(ui, app.settings.section.label(), app.settings.section.hint(), |_| {});
+                    ui_kit::page_header(
+                        ui,
+                        app.settings.settings_section.label(),
+                        app.settings.settings_section.hint(),
+                        |_| {},
+                    );
                 });
                 ui.scroll()
                     .fill()
                     .px(24)
                     .py(18)
                     .gap(14)
-                    .children(|ui| match app.settings.section {
+                    .children(|ui| match app.settings.settings_section {
                         Section::Providers => providers(app, ui),
                         Section::Slots => slots(app, ui),
                         Section::Agents => agents(app, ui),

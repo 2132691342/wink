@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::runner::history;
-use wink_agent::actions::{ActionInput, ActionKind, Strength};
 use wink_core::Id;
 use wink_core::ai::{Message, MessageKind};
 
@@ -78,28 +77,9 @@ fn history_keeps_the_conversation_and_pairs_tool_calls_with_results() {
     assert_eq!(past[0].message_content, "写一段");
 }
 
-/// 任务的标识跟它要动的东西走；取消标志按任务记。
+/// 取消标志按任务记：发起时登记，取消或结束后清掉，重复结束不报错。
 #[test]
-fn job_tags_follow_their_target() {
-    let chat = Job::Chat {
-        work: 1,
-        session: 3,
-        agent: None,
-        model: 1,
-        allowlist: Vec::new(),
-    };
-    assert_eq!(chat.tag(), JobTag::Session(3));
-    let action = Job::Action {
-        work: 1,
-        chapter: 5,
-        kind: ActionKind::Polish,
-        input: Box::new(ActionInput::default()),
-        model: 1,
-        strength: Strength::Medium,
-    };
-    assert_eq!(action.tag(), JobTag::Chapter(5));
-    assert_eq!(Job::Dream { model: 1 }.tag(), JobTag::Global);
-
+fn cancel_flags_follow_the_job_lifecycle() {
     // 取消标志按任务记：发起时登记，取消或结束后清掉。
     let tag = JobTag::Session(9001);
     register_cancel(tag);

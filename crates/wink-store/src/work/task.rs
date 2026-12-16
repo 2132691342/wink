@@ -43,9 +43,9 @@ impl WorkDb {
             task_status: TaskStatus::Todo,
             task_source,
             created_at: now,
-            created_by: String::new(),
+            created_by: actor.to_owned(),
             updated_at: now,
-            updated_by: String::new(),
+            updated_by: actor.to_owned(),
             deleted_at: None,
             remark: String::new(),
         })
@@ -56,8 +56,13 @@ impl WorkDb {
     /// 数据库错误。
     pub fn set_task_status(&self, id: Id, task_status: TaskStatus) -> Result<()> {
         self.connection.execute(
-            "UPDATE tasks SET task_status = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, enum_text(&task_status), wink_core::now_ms()],
+            "UPDATE tasks SET task_status = ?2, updated_at = ?3, updated_by = ?4 WHERE id = ?1",
+            params![
+                id,
+                enum_text(&task_status),
+                wink_core::now_ms(),
+                wink_core::Actor::User.label()
+            ],
         )?;
         Ok(())
     }
@@ -68,8 +73,8 @@ impl WorkDb {
     pub fn delete_task(&self, id: Id) -> Result<()> {
         let now = wink_core::now_ms();
         self.connection.execute(
-            "UPDATE tasks SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now],
+            "UPDATE tasks SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, wink_core::Actor::User.label()],
         )?;
         Ok(())
     }
@@ -78,9 +83,10 @@ impl WorkDb {
     /// # Errors
     /// 数据库错误。
     pub fn tips(&self) -> Result<Vec<Tip>> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT id, tip_content, created_at FROM tips ORDER BY created_at DESC, id DESC")?;
+        let mut statement = self.connection.prepare(
+            "SELECT id, tip_content, created_at, created_by, updated_at, updated_by, deleted_at, remark
+             FROM tips WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC",
+        )?;
         let rows = statement
             .query_map([], |row| {
                 Ok(Tip {
@@ -88,6 +94,11 @@ impl WorkDb {
                     work_id: Some(self.work_id),
                     tip_content: row.get(1)?,
                     created_at: row.get(2)?,
+                    created_by: row.get(3)?,
+                    updated_at: row.get(4)?,
+                    updated_by: row.get(5)?,
+                    deleted_at: row.get(6)?,
+                    remark: row.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -99,23 +110,34 @@ impl WorkDb {
     /// 数据库错误。
     pub fn create_tip(&self, tip_content: &str) -> Result<Tip> {
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO tips (tip_content, created_at) VALUES (?1, ?2)",
-            params![tip_content.trim(), now],
+            "INSERT INTO tips (tip_content, created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?2, ?3)",
+            params![tip_content.trim(), now, actor],
         )?;
         Ok(Tip {
             id: self.connection.last_insert_rowid(),
             work_id: Some(self.work_id),
             tip_content: tip_content.trim().to_owned(),
             created_at: now,
+            created_by: actor.to_owned(),
+            updated_at: now,
+            updated_by: actor.to_owned(),
+            deleted_at: None,
+            remark: String::new(),
         })
     }
 
-    /// 删除灵感。
+    /// 删除灵感：软删除。
     /// # Errors
     /// 数据库错误。
     pub fn delete_tip(&self, id: Id) -> Result<()> {
-        self.connection.execute("DELETE FROM tips WHERE id = ?1", params![id])?;
+        let now = wink_core::now_ms();
+        self.connection.execute(
+            "UPDATE tips SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, wink_core::Actor::User.label()],
+        )?;
         Ok(())
     }
 }

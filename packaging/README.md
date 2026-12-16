@@ -62,9 +62,8 @@ light.exe -nologo \
 `wink.wxl` 用 `-loc` 传进去，把数据库代码页设成 UTF-8（65001）。另外不要覆盖
 WiX 内部对话框图标相关的字符串，否则链接会报 ICE17。
 
-**PowerShell 脚本或 CI 内联脚本涉及中文时注意编码。** Windows PowerShell 5.1 会把
-没有 BOM 的 UTF-8 当成 ANSI 读取；仓库里的 CI 使用 `pwsh` 与 UTF-8 源文件，
-本地写脚本时需保存为 UTF-8 带 BOM 或改用 `pwsh`。
+**CI 里的 PowerShell 步骤涉及中文时注意编码。** Windows PowerShell 5.1 会把
+没有 BOM 的 UTF-8 当成 ANSI 读取；仓库里的 CI 使用 `pwsh` 与 UTF-8 源文件。
 
 ## 改了程序名或版本号要动哪里
 
@@ -78,5 +77,5 @@ WiX 内部对话框图标相关的字符串，否则链接会报 ICE17。
 
 - 优势：MSI 每用户安装无需管理员权限，适合普通用户；同时提供便携 zip；许可、NOTICE、
   README 随包分发，满足 GPL 分发要求；安装向导中文化与品牌化，不依赖默认英文界面。
-- 取舍：本地不提供自动安装/卸载验证脚本，MSI 的真实安装效果需要在 Windows 上手动
+- 取舍：仓库里不保留安装/卸载验证用的辅助脚本，MSI 的真实安装效果需要在 Windows 上手动
   执行 `msiexec` 验证；macOS 与 Linux 目前只提供 tar.gz，没有系统级安装包或桌面入口。

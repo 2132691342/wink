@@ -92,7 +92,7 @@ impl WorkDb {
                 chapter.chapter_events,
                 enum_text(&chapter.chapter_status),
                 now_ms(),
-                chapter.updated_by,
+                crate::actor_or_user(&chapter.updated_by),
                 chapter.remark,
             ],
         )?;
@@ -107,8 +107,8 @@ impl WorkDb {
     /// 数据库错误。
     pub fn move_chapter(&self, id: Id, parent_id: Option<Id>, sort_order: i64) -> Result<()> {
         self.connection.execute(
-            "UPDATE chapters SET parent_id = ?2, sort_order = ?3, updated_at = ?4 WHERE id = ?1",
-            params![id, parent_id, sort_order, now_ms()],
+            "UPDATE chapters SET parent_id = ?2, sort_order = ?3, updated_at = ?4, updated_by = ?5 WHERE id = ?1",
+            params![id, parent_id, sort_order, now_ms(), wink_core::Actor::User.label()],
         )?;
         Ok(())
     }
@@ -118,14 +118,16 @@ impl WorkDb {
     /// 数据库错误。
     pub fn delete_chapter(&self, id: Id) -> Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
+        let now = now_ms();
+        let actor = wink_core::Actor::User.label();
         transaction.execute(
-            "UPDATE chapters SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now_ms()],
+            "UPDATE chapters SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, actor],
         )?;
         transaction.execute(
-            "UPDATE chapters SET deleted_at = ?2, updated_at = ?2
+            "UPDATE chapters SET deleted_at = ?2, updated_at = ?2, updated_by = ?3
              WHERE parent_id = ?1 AND deleted_at IS NULL",
-            params![id, now_ms()],
+            params![id, now, actor],
         )?;
         transaction.commit()?;
         Ok(())

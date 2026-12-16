@@ -14,20 +14,24 @@ use crate::{Error, Result, anthropic, gemini, openai, responses, sse};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     /// 协议。
-    pub protocol: Protocol,
+    pub endpoint_protocol: Protocol,
     /// 接口根地址。
-    pub base_url: String,
+    pub endpoint_base_url: String,
     /// API Key。
-    pub api_key: String,
+    pub endpoint_api_key: String,
 }
 
 impl Endpoint {
     /// 构造一个连接目标。
-    pub fn new(protocol: Protocol, base_url: impl Into<String>, api_key: impl Into<String>) -> Endpoint {
+    pub fn new(
+        endpoint_protocol: Protocol,
+        endpoint_base_url: impl Into<String>,
+        endpoint_api_key: impl Into<String>,
+    ) -> Endpoint {
         Endpoint {
-            protocol,
-            base_url: base_url.into(),
-            api_key: api_key.into(),
+            endpoint_protocol,
+            endpoint_base_url: endpoint_base_url.into(),
+            endpoint_api_key: endpoint_api_key.into(),
         }
     }
 
@@ -35,7 +39,7 @@ impl Endpoint {
     /// # Errors
     /// 地址为空或不是 `http(s)://`，或缺少密钥。
     pub fn validate(&self) -> Result<()> {
-        let base = self.base_url.trim();
+        let base = self.endpoint_base_url.trim();
         if base.is_empty() {
             return Err(Error::Config("接口地址为空".to_owned()));
         }
@@ -44,7 +48,7 @@ impl Endpoint {
                 "接口地址必须以 http:// 或 https:// 开头：{base}"
             )));
         }
-        if self.api_key.trim().is_empty() {
+        if self.endpoint_api_key.trim().is_empty() {
             return Err(Error::Config("缺少 API Key".to_owned()));
         }
         Ok(())
@@ -89,19 +93,28 @@ impl Client {
         sink: &mut dyn FnMut(StreamEvent),
     ) -> Result<ChatResult> {
         endpoint.validate()?;
-        let (url, body) = match endpoint.protocol {
-            Protocol::OpenAi => (openai::chat_url(&endpoint.base_url), openai::body(request, true)),
-            Protocol::OpenAiResponses => (responses::chat_url(&endpoint.base_url), responses::body(request, true)),
-            Protocol::Anthropic => (anthropic::chat_url(&endpoint.base_url), anthropic::body(request, true)),
+        let (url, body) = match endpoint.endpoint_protocol {
+            Protocol::OpenAi => (
+                openai::chat_url(&endpoint.endpoint_base_url),
+                openai::body(request, true),
+            ),
+            Protocol::OpenAiResponses => (
+                responses::chat_url(&endpoint.endpoint_base_url),
+                responses::body(request, true),
+            ),
+            Protocol::Anthropic => (
+                anthropic::chat_url(&endpoint.endpoint_base_url),
+                anthropic::body(request, true),
+            ),
             Protocol::Gemini => (
-                gemini::chat_url(&endpoint.base_url, &request.model_name),
+                gemini::chat_url(&endpoint.endpoint_base_url, &request.model_name),
                 gemini::body(request),
             ),
         };
         let mut response = self.send(endpoint, &url, &body, true)?;
         let reader = response.body_mut().with_config().limit(self.body_limit).reader();
         let mut collector = Collector::new(sink);
-        match endpoint.protocol {
+        match endpoint.endpoint_protocol {
             Protocol::OpenAi => {
                 let mut state = openai::Stream::new();
                 sse::events(reader, cancel, |event| {
@@ -155,24 +168,24 @@ impl Client {
     pub fn complete(&self, endpoint: &Endpoint, request: &ChatRequest) -> Result<ChatResult> {
         endpoint.validate()?;
         type Parse = fn(&serde_json::Value) -> Result<ChatResult>;
-        let (url, body, parse): (String, serde_json::Value, Parse) = match endpoint.protocol {
+        let (url, body, parse): (String, serde_json::Value, Parse) = match endpoint.endpoint_protocol {
             Protocol::OpenAi => (
-                openai::chat_url(&endpoint.base_url),
+                openai::chat_url(&endpoint.endpoint_base_url),
                 openai::body(request, false),
                 openai::parse_response,
             ),
             Protocol::OpenAiResponses => (
-                responses::chat_url(&endpoint.base_url),
+                responses::chat_url(&endpoint.endpoint_base_url),
                 responses::body(request, false),
                 responses::parse_response,
             ),
             Protocol::Anthropic => (
-                anthropic::chat_url(&endpoint.base_url),
+                anthropic::chat_url(&endpoint.endpoint_base_url),
                 anthropic::body(request, false),
                 anthropic::parse_response,
             ),
             Protocol::Gemini => (
-                gemini::sync_url(&endpoint.base_url, &request.model_name),
+                gemini::sync_url(&endpoint.endpoint_base_url, &request.model_name),
                 gemini::body(request),
                 gemini::parse_response,
             ),
@@ -195,14 +208,14 @@ impl Client {
     /// 配置有误、网络失败、供应商返回错误，或响应无法解析。
     pub fn models(&self, endpoint: &Endpoint) -> Result<Vec<String>> {
         endpoint.validate()?;
-        let (url, auth) = match endpoint.protocol {
-            Protocol::OpenAi => (openai::models_url(&endpoint.base_url), Auth::Bearer),
-            Protocol::OpenAiResponses => (responses::models_url(&endpoint.base_url), Auth::Bearer),
-            Protocol::Anthropic => (anthropic::models_url(&endpoint.base_url), Auth::Anthropic),
-            Protocol::Gemini => (gemini::models_url(&endpoint.base_url), Auth::Gemini),
+        let (url, auth) = match endpoint.endpoint_protocol {
+            Protocol::OpenAi => (openai::models_url(&endpoint.endpoint_base_url), Auth::Bearer),
+            Protocol::OpenAiResponses => (responses::models_url(&endpoint.endpoint_base_url), Auth::Bearer),
+            Protocol::Anthropic => (anthropic::models_url(&endpoint.endpoint_base_url), Auth::Anthropic),
+            Protocol::Gemini => (gemini::models_url(&endpoint.endpoint_base_url), Auth::Gemini),
         };
         let mut builder = self.agent().get(&url).header("Accept", "application/json");
-        let key = endpoint.api_key.trim();
+        let key = endpoint.endpoint_api_key.trim();
         builder = match auth {
             Auth::Bearer => builder.header("Authorization", format!("Bearer {key}")),
             Auth::Anthropic => builder
@@ -227,7 +240,7 @@ impl Client {
         }
         let value: serde_json::Value = serde_json::from_str(&text)
             .map_err(|error| Error::Parse(format!("{error}：{}", sse::truncate(&text, 200))))?;
-        Ok(match endpoint.protocol {
+        Ok(match endpoint.endpoint_protocol {
             Protocol::OpenAi => openai::parse_models(&value),
             Protocol::OpenAiResponses => responses::parse_models(&value),
             Protocol::Anthropic => anthropic::parse_models(&value),
@@ -264,11 +277,11 @@ impl Client {
             .post(url)
             .header("Content-Type", "application/json")
             .header("Accept", accept);
-        let builder = match endpoint.protocol {
-            Protocol::OpenAi => openai::headers(builder, &endpoint.api_key),
-            Protocol::OpenAiResponses => responses::headers(builder, &endpoint.api_key),
-            Protocol::Anthropic => anthropic::headers(builder, &endpoint.api_key),
-            Protocol::Gemini => gemini::headers(builder, &endpoint.api_key),
+        let builder = match endpoint.endpoint_protocol {
+            Protocol::OpenAi => openai::headers(builder, &endpoint.endpoint_api_key),
+            Protocol::OpenAiResponses => responses::headers(builder, &endpoint.endpoint_api_key),
+            Protocol::Anthropic => anthropic::headers(builder, &endpoint.endpoint_api_key),
+            Protocol::Gemini => gemini::headers(builder, &endpoint.endpoint_api_key),
         };
         let response = builder.send_json(body).map_err(|error| map_error(url, error))?;
         let status = response.status().as_u16();

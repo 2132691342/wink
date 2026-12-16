@@ -69,7 +69,7 @@ impl WorkDb {
                 enum_text(&foreshadowing.foreshadow_status),
                 foreshadowing.remark,
                 wink_core::now_ms(),
-                foreshadowing.updated_by,
+                crate::actor_or_user(&foreshadowing.updated_by),
             ],
         )?;
         if updated == 0 {
@@ -83,8 +83,8 @@ impl WorkDb {
     /// 数据库错误。
     pub fn delete_foreshadowing(&self, id: Id) -> Result<()> {
         self.connection.execute(
-            "UPDATE foreshadowings SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, wink_core::now_ms()],
+            "UPDATE foreshadowings SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, wink_core::now_ms(), wink_core::Actor::User.label()],
         )?;
         Ok(())
     }

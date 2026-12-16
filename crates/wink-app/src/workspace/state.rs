@@ -46,13 +46,15 @@ pub enum Nav {
     Documents,
     /// 技能。
     Skills,
+    /// 自动化工作流。
+    Workflow,
     /// 创作待办。
     Todo,
 }
 
 impl Nav {
     /// 全部分区，顺序即导航顺序。
-    pub const ALL: [Nav; 8] = [
+    pub const ALL: [Nav; 9] = [
         Nav::Chapters,
         Nav::Characters,
         Nav::World,
@@ -60,6 +62,7 @@ impl Nav {
         Nav::Outline,
         Nav::Documents,
         Nav::Skills,
+        Nav::Workflow,
         Nav::Todo,
     ];
 
@@ -73,6 +76,7 @@ impl Nav {
             Nav::Outline => "大纲",
             Nav::Documents => "文档",
             Nav::Skills => "技能",
+            Nav::Workflow => "工作流",
             Nav::Todo => "待办",
         }
     }
@@ -87,6 +91,7 @@ impl Nav {
             Nav::Outline => IconName::ListTree,
             Nav::Documents => IconName::FileText,
             Nav::Skills => IconName::Sparkle,
+            Nav::Workflow => IconName::GitBranch,
             Nav::Todo => IconName::SquareCheck,
         }
     }
@@ -153,8 +158,20 @@ pub struct Workspace {
     pub skills: Vec<Skill>,
     /// 正在查看的技能。
     pub skill: Option<Id>,
+    /// 全部自动化工作流。
+    pub workflows: Vec<wink_core::workflow::Workflow>,
+    /// 正在查看的工作流。
+    pub workflow: Option<Id>,
+    /// 正在查看的工作流的节点。
+    pub workflow_nodes: Vec<wink_core::workflow::WorkflowNode>,
+    /// 正在查看的工作流的最近运行记录。
+    pub workflow_runs: Vec<wink_core::workflow::WorkflowRun>,
+    /// 工作流运行的实时进度：（已完成步数、总步数、当前说明）。
+    pub workflow_progress: Option<(usize, usize, String)>,
+    /// 工作流运行后的结果说明：（文本，是否失败）。
+    pub workflow_note: Option<(String, bool)>,
     /// 章节树的展开状态。
-    pub expanded: BTreeSet<Id>,
+    pub expanded_volumes: BTreeSet<Id>,
     /// 新建章节的标题。
     pub new_chapter: String,
     /// 章节属性面板的显示。
@@ -170,9 +187,9 @@ pub struct Workspace {
     /// 本轮的工具步骤：（工具名、摘要、是否成功）。
     pub steps: Vec<(String, String, Option<bool>)>,
     /// 输入框里的文字。
-    pub input: String,
+    pub chat_input: String,
     /// 当前使用的模型。
-    pub model: Option<Id>,
+    pub chat_model: Option<Id>,
     /// 快捷动作的附加要求。
     pub action_note: String,
     /// 消痕的强度。
@@ -245,7 +262,13 @@ impl Workspace {
             document: None,
             skills: Vec::new(),
             skill: None,
-            expanded: BTreeSet::new(),
+            workflows: Vec::new(),
+            workflow: None,
+            workflow_nodes: Vec::new(),
+            workflow_runs: Vec::new(),
+            workflow_progress: None,
+            workflow_note: None,
+            expanded_volumes: BTreeSet::new(),
             new_chapter: String::new(),
             show_meta: true,
             session: None,
@@ -253,8 +276,8 @@ impl Workspace {
             streaming: String::new(),
             reasoning: String::new(),
             steps: Vec::new(),
-            input: String::new(),
-            model: None,
+            chat_input: String::new(),
+            chat_model: None,
             action_note: String::new(),
             strength: Strength::Medium,
             action_result: None,
@@ -277,7 +300,7 @@ impl Workspace {
             delete_note: None,
             save_error: None,
         };
-        workspace.model = store.resolve_slot(wink_core::ai::Slot::Chat)?.map(|model| model.id);
+        workspace.chat_model = store.resolve_slot(wink_core::ai::Slot::Chat)?.map(|model| model.id);
         workspace.reload();
         if let Some(first) = workspace
             .chapters
@@ -292,6 +315,7 @@ impl Workspace {
 
     /// 重新读出作品库里的全部内容。
     pub fn reload(&mut self) {
+        let was_dirty = self.dirty();
         self.chapters = self.db.chapters().unwrap_or_default();
         self.characters = self.db.characters().unwrap_or_default();
         self.entities = self.db.entities().unwrap_or_default();
@@ -300,17 +324,33 @@ impl Workspace {
         self.beats = self.db.beats().unwrap_or_default();
         self.documents = self.db.documents().unwrap_or_default();
         self.skills = self.db.skills().unwrap_or_default();
+        self.workflows = self.db.workflows().unwrap_or_default();
+        if let Some(workflow_id) = self.workflow {
+            if self.workflows.iter().any(|workflow| workflow.id == workflow_id) {
+                self.workflow_nodes = self.db.workflow_nodes(workflow_id).unwrap_or_default();
+                self.workflow_runs = self.db.workflow_runs(workflow_id, 8).unwrap_or_default();
+            } else {
+                self.workflow = None;
+                self.workflow_nodes.clear();
+                self.workflow_runs.clear();
+            }
+        }
         self.work.word_count = self.db.total_word_count().unwrap_or(0);
         for chapter in self
             .chapters
             .iter()
             .filter(|chapter| chapter.chapter_kind == ChapterKind::Volume)
         {
-            self.expanded.insert(chapter.id);
+            self.expanded_volumes.insert(chapter.id);
         }
         if let Some(current) = &self.current
             && let Some(fresh) = self.chapters.iter().find(|chapter| chapter.id == current.id)
         {
+            // 没有未保存的草稿时跟着库更新正文，避免 AI 改过的内容被旧草稿覆盖。
+            if !was_dirty && fresh.chapter_content != self.draft {
+                self.saved_content = fresh.chapter_content.clone();
+                self.draft = fresh.chapter_content.clone();
+            }
             self.current = Some(fresh.clone());
         }
         if let Some(session) = self.session {
@@ -318,9 +358,11 @@ impl Workspace {
         }
     }
 
-    /// 打开一章。切换前先把未保存的正文落盘，避免草稿被覆盖。
+    /// 打开一章。切换前先把未保存的正文落盘，保存失败就不切换，草稿留在原处。
     pub fn open_chapter(&mut self, id: Id) {
-        self.save_before_switch();
+        if !self.save_before_switch() {
+            return;
+        }
         let Some(chapter) = self.chapters.iter().find(|chapter| chapter.id == id).cloned() else {
             return;
         };
@@ -331,13 +373,12 @@ impl Workspace {
         self.action_result = None;
     }
 
-    /// 离开当前章节前把改动写回去。只在真的脏了时才写；失败留一条提示，因为此时草稿
-    /// 马上就要被别的章节覆盖，不提醒的话用户会以为存进去了。
-    pub fn save_before_switch(&mut self) {
+    /// 离开当前章节前把改动写回去。返回是否安全离开：没改动或保存成功为真。
+    pub fn save_before_switch(&mut self) -> bool {
         if !self.dirty() {
-            return;
+            return true;
         }
-        let Some(chapter) = &mut self.current else { return };
+        let Some(chapter) = &mut self.current else { return true };
         if !chapter.chapter_content.is_empty() {
             let _ = self.db.add_revision(
                 chapter.id,
@@ -353,9 +394,11 @@ impl Workspace {
                 self.saved_content = self.draft.clone();
                 self.last_saved = now_ms();
                 self.chapters = self.db.chapters().unwrap_or_default();
+                true
             }
             Err(error) => {
                 self.save_error = Some(format!("自动保存失败：{error}"));
+                false
             }
         }
     }
@@ -432,7 +475,7 @@ impl Workspace {
         if prompt.is_empty() {
             return None;
         }
-        let model = self.model?;
+        let model = self.chat_model?;
         let session = match self.session {
             Some(id) => id,
             None => {
@@ -475,7 +518,7 @@ impl Workspace {
     /// 对当前章节的选中文字发起快捷动作。
     pub fn act(&mut self, kind: ActionKind, selection: Option<String>) -> Option<Job> {
         let chapter = self.current.as_ref()?;
-        let model = self.model?;
+        let model = self.chat_model?;
         let selection = selection
             .filter(|text| !text.trim().is_empty())
             .unwrap_or_else(|| self.draft.clone());
@@ -545,7 +588,7 @@ impl Workspace {
                             .unwrap_or_else(|_| "[]".to_owned()),
                         tool_call_id: message.tool_call_id.clone(),
                         token_usage: Some(usage),
-                        model_id: self.model,
+                        model_id: self.chat_model,
                         created_at: 0,
                     });
                 }
@@ -568,6 +611,39 @@ impl Workspace {
                 });
             }
             JobResult::Chronicled { .. } => self.reload(),
+            JobResult::WorkflowProgress {
+                workflow,
+                done,
+                total,
+                step_text,
+            } => {
+                if self.workflow.is_none() || self.workflow == Some(workflow) {
+                    self.workflow = Some(workflow);
+                }
+                self.workflow_progress = Some((done, total, step_text));
+                self.reload();
+            }
+            JobResult::WorkflowDone {
+                workflow,
+                run_status,
+                run_summary,
+                chapters_written,
+            } => {
+                self.workflow_progress = None;
+                let error = run_status == wink_core::workflow::WorkflowRunStatus::Failed;
+                let note = if error {
+                    format!("工作流失败：{}", crate::text::excerpt(&run_summary, 120))
+                } else if chapters_written == 0 {
+                    format!("工作流结束：没有写出章节（{}）", crate::text::excerpt(&run_summary, 80))
+                } else {
+                    format!("工作流完成：写出 {chapters_written} 章")
+                };
+                self.workflow_note = Some((note, error));
+                if self.workflow == Some(workflow) || self.workflow.is_none() {
+                    self.workflow = Some(workflow);
+                }
+                self.reload();
+            }
             JobResult::Memory { .. } | JobResult::Dreamed { .. } => {}
             JobResult::Approval { .. } | JobResult::Models { .. } | JobResult::Failed { .. } => {}
         }
@@ -580,6 +656,9 @@ impl Workspace {
                 self.streaming.clear();
                 self.reasoning.clear();
                 self.steps.clear();
+            }
+            JobTag::Workflow(_) => {
+                self.workflow_progress = None;
             }
             JobTag::Chapter(_) | JobTag::Provider(_) | JobTag::Global | JobTag::Files => {}
         }
@@ -648,5 +727,70 @@ impl Workspace {
         self.current
             .as_ref()
             .is_some_and(|chapter| crate::runner::is_running(JobTag::Chapter(chapter.id)))
+    }
+
+    /// 某条工作流是否正在运行。
+    pub fn workflow_running(&self, workflow_id: Id) -> bool {
+        crate::runner::is_running(JobTag::Workflow(workflow_id))
+    }
+
+    /// 选中一条工作流并读出它的节点与运行记录。
+    pub fn open_workflow(&mut self, workflow_id: Option<Id>) {
+        self.workflow = workflow_id;
+        self.workflow_progress = None;
+        self.workflow_note = None;
+        match workflow_id {
+            Some(id) => {
+                self.workflow_nodes = self.db.workflow_nodes(id).unwrap_or_default();
+                self.workflow_runs = self.db.workflow_runs(id, 8).unwrap_or_default();
+            }
+            None => {
+                self.workflow_nodes.clear();
+                self.workflow_runs.clear();
+            }
+        }
+    }
+
+    /// 为某条工作流发起一次后台运行。没有绑定模型时返回 `None`。
+    pub fn run_workflow(&self, workflow_id: Id) -> Option<Job> {
+        let model = self.chat_model?;
+        Some(Job::Workflow {
+            work: self.work.id,
+            workflow: workflow_id,
+            model,
+        })
+    }
+
+    /// 把某个节点上移（`direction = -1`）或下移（`direction = 1`）一位，并写回库。
+    pub fn move_workflow_node(&mut self, node_id: Id, direction: i64) {
+        let Some(index) = self.workflow_nodes.iter().position(|node| node.id == node_id) else {
+            return;
+        };
+        let target = index as i64 + direction;
+        if target < 0 || target as usize >= self.workflow_nodes.len() {
+            return;
+        }
+        self.workflow_nodes.swap(index, target as usize);
+        let ordered_ids: Vec<Id> = self.workflow_nodes.iter().map(|node| node.id).collect();
+        if let Some(workflow_id) = self.workflow {
+            let _ = self.db.reorder_workflow_nodes(workflow_id, &ordered_ids);
+        }
+    }
+
+    /// 新建一条带默认节点的工作流，并选中它。
+    pub fn create_workflow(&mut self, workflow_name: &str) -> Option<Id> {
+        let workflow = self.db.create_workflow(workflow_name, "").ok()?;
+        for kind in [
+            wink_core::workflow::WorkflowNodeKind::Character,
+            wink_core::workflow::WorkflowNodeKind::Setting,
+            wink_core::workflow::WorkflowNodeKind::Outline,
+            wink_core::workflow::WorkflowNodeKind::Write,
+            wink_core::workflow::WorkflowNodeKind::Review,
+        ] {
+            let _ = self.db.create_workflow_node(workflow.id, kind);
+        }
+        self.reload();
+        self.open_workflow(Some(workflow.id));
+        Some(workflow.id)
     }
 }

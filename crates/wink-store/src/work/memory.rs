@@ -81,13 +81,15 @@ impl WorkDb {
     /// 数据库错误。
     pub fn update_memory(&self, memory: &Memory) -> Result<()> {
         self.connection.execute(
-            "UPDATE memories SET memory_kind = ?2, memory_priority = ?3, memory_content = ?4, updated_at = ?5 WHERE id = ?1",
+            "UPDATE memories SET memory_kind = ?2, memory_priority = ?3, memory_content = ?4, updated_at = ?5,
+                    updated_by = ?6 WHERE id = ?1",
             params![
                 memory.id,
                 enum_text(&memory.memory_kind),
                 enum_text(&memory.memory_priority),
                 memory.memory_content.trim(),
-                wink_core::now_ms()
+                wink_core::now_ms(),
+                crate::actor_or_user(&memory.updated_by)
             ],
         )?;
         Ok(())
@@ -98,8 +100,8 @@ impl WorkDb {
     /// 数据库错误。
     pub fn delete_memory(&self, id: Id) -> Result<()> {
         self.connection.execute(
-            "UPDATE memories SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, wink_core::now_ms()],
+            "UPDATE memories SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, wink_core::now_ms(), wink_core::Actor::User.label()],
         )?;
         Ok(())
     }

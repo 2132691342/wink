@@ -31,10 +31,11 @@ impl WorkDb {
                     row.get(0)
                 })?;
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO agent_rules (rule_name, rule_content, sort_order, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?4)",
-            params![rule_name.trim(), rule_content, order, now],
+            "INSERT INTO agent_rules (rule_name, rule_content, sort_order, created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?4, ?5)",
+            params![rule_name.trim(), rule_content, order, now, actor],
         )?;
         Ok(AgentRule {
             id: self.connection.last_insert_rowid(),
@@ -43,9 +44,9 @@ impl WorkDb {
             is_enabled: true,
             sort_order: order,
             created_at: now,
-            created_by: String::new(),
+            created_by: actor.to_owned(),
             updated_at: now,
-            updated_by: String::new(),
+            updated_by: actor.to_owned(),
             deleted_at: None,
             remark: String::new(),
         })
@@ -65,7 +66,7 @@ impl WorkDb {
                 rule.is_enabled,
                 rule.sort_order,
                 wink_core::now_ms(),
-                rule.updated_by,
+                crate::actor_or_user(&rule.updated_by),
                 rule.remark,
             ],
         )?;
@@ -77,8 +78,8 @@ impl WorkDb {
     /// 数据库错误。
     pub fn delete_rule(&self, id: Id) -> Result<()> {
         self.connection.execute(
-            "UPDATE agent_rules SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, wink_core::now_ms()],
+            "UPDATE agent_rules SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, wink_core::now_ms(), wink_core::Actor::User.label()],
         )?;
         Ok(())
     }

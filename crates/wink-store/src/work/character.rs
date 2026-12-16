@@ -88,7 +88,7 @@ impl WorkDb {
                 character.first_chapter_id,
                 path_text(character.avatar_path.as_deref()),
                 now_ms(),
-                character.updated_by,
+                crate::actor_or_user(&character.updated_by),
                 character.remark,
             ],
         )?;
@@ -104,15 +104,16 @@ impl WorkDb {
     pub fn delete_character(&self, id: Id) -> Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
         let now = now_ms();
+        let actor = wink_core::Actor::User.label();
         transaction.execute(
-            "UPDATE relations SET deleted_at = ?2, updated_at = ?2
+            "UPDATE relations SET deleted_at = ?2, updated_at = ?2, updated_by = ?3
              WHERE deleted_at IS NULL AND ((source_kind = 'character' AND source_id = ?1)
                     OR (target_kind = 'character' AND target_id = ?1))",
-            params![id, now],
+            params![id, now, actor],
         )?;
         transaction.execute(
-            "UPDATE characters SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now],
+            "UPDATE characters SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, actor],
         )?;
         transaction.commit()?;
         Ok(())

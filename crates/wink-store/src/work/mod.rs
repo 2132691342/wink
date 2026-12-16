@@ -16,6 +16,7 @@ mod session;
 mod skill;
 mod story;
 mod task;
+mod workflow;
 
 use std::path::{Path, PathBuf};
 

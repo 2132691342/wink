@@ -33,7 +33,7 @@ Store::open_work(id)      // 作品库：某一部作品的全部内容
 | `usage_records` | 用量记录：作品、会话、供应商、模型、功能、token |
 | `settings` / `app_state` | 两张同构的键值表：用户配置与界面状态 |
 
-**作品库**（19 张表）
+**作品库**（22 张表）
 
 | 表 | 存什么 |
 | --- | --- |
@@ -52,6 +52,7 @@ Store::open_work(id)      // 作品库：某一部作品的全部内容
 | `skills` / `skill_references` / `skill_revisions` | 技能包：正文、附件、变更历史 |
 | `memories` | 作品级记忆 |
 | `tasks` / `tips` | 创作待办与灵感 |
+| `workflows` / `workflow_nodes` / `workflow_runs` | 自动化工作流：流程、节点（人物 / 设定 / 细节 / 规范 / 限制 / 章纲 / 写作 / 审核）与运行记录 |
 
 人物**不在** `entities` 表里。`EntityKind::Character` 存在，但它是给关系用的端点标记：
 关系的两端可以是人物或任意实体，所以 `entity_name` 查名字时要分流到 `characters` 表。
@@ -69,12 +70,12 @@ created_at / created_by / updated_at / updated_by / deleted_at / remark
 
 **不是每张表都带这六个列。** 带全套的是有独立生命周期的业务对象：作品、集合、
 供应商、模型、智能体、章节、人物、实体、关系、伏笔、文档、技能、记忆、规则、节拍、
-大纲、故事状态、待办、灵感。其余按需要取舍：
+大纲、故事状态、待办、灵感、工作流、工作流节点、工作流运行。其余按需要取舍：
 
 | 表 | 只有 | 为什么 |
 | --- | --- | --- |
 | `sessions` | `created_at` / `updated_at` | 会话是硬删除，没有软删可记 |
-| `messages`、`revisions`、`story_states`、`skill_revisions`、`usage_records` | `created_at` | 只追加，写入后不再修改 |
+| `messages`、`revisions`、`skill_revisions`、`usage_records` | `created_at` | 只追加，写入后不再修改 |
 | `skill_references` | 无 | 随技能一起整体替换 |
 | `collection_members`、`slots`、`tool_permissions` | 无 | 关联与配置，没有「谁改的」的意义 |
 | `settings`、`app_state` | 无 | 两张键值表 |
@@ -88,6 +89,7 @@ created_at / created_by / updated_at / updated_by / deleted_at / remark
 | `agent` | AI 智能体写入 |
 | `import` | 从外部导入 |
 | `rollback` | 从历史版本恢复 |
+| `workflow` | 自动化工作流写入 |
 
 新建与手动保存写 `user`，AI 通过工具改稿写 `agent`，回滚写 `rollback`。
 这一列的意义在于：AI 改过的章节，用户在版本历史里能一眼分辨出来。
@@ -101,15 +103,13 @@ created_at / created_by / updated_at / updated_by / deleted_at / remark
 **软删除**：作品（同时删作品库文件）、供应商（连带模型并清空槽位）、模型（清空槽位）、
 智能体、章节（连带直接子章节）、人物（连带其关系）、实体（连带其关系，子实体的
 `parent_id` 置空）、关系、伏笔、文档（连带直接子文档）、技能（附件与历史保留）、
-记忆、规则、待办。
+记忆、规则、节拍、待办、灵感、工作流（连带隐藏节点与运行记录）。
 
 **硬删除**（各有理由）：
 
 | 对象 | 理由 |
 | --- | --- |
 | 集合 `collections` | 纯分组，留着只会在书架上留一个看不见的空壳 |
-| 节拍 `beats` | 时间线上的一个点，删了就是删了 |
-| 灵感 `tips` | 一句话的灵感，没有恢复价值 |
 | 会话 `sessions` | 聊天记录不回收；`messages` 由外键级联 |
 | 作品库文件 | 一部作品可能几百 MB，留着占地方；全局库里的行是软删的 |
 
@@ -121,20 +121,21 @@ created_at / created_by / updated_at / updated_by / deleted_at / remark
 每个库有一张自己的 `schema_migrations(version, applied_at)`，记录已执行的序号。
 全局库与作品库各自从 1 开始编号，互不干扰。
 
-当前是两份脚本：
+当前作品库有三版迁移，全局库有两版：
 
-| 序号 | 内容 |
-| --- | --- |
-| 1 | 建表 |
-| 2 | 给每张表补 `created_by` / `updated_by` / `deleted_at` / `remark` 等审计列，并把 `created_at = 0` 的历史行回填 |
+| 序号 | 库 | 内容 |
+| --- | --- | --- |
+| 1 | 两个库 | 建表 |
+| 2 | 两个库 | 给每张表补 `created_by` / `updated_by` / `deleted_at` / `remark` 等审计列，并把 `created_at = 0` 的历史行回填 |
+| 3 | 作品库 | 自动化工作流的 `workflows`、`workflow_nodes`、`workflow_runs` 三张表 |
 
-**迁移是全有或全无的**：所有待执行的脚本放在同一个事务里，任何一条失败就整体回滚，
+**迁移是全有或全无的**：所有待执行的迁移放在同一个事务里，任何一条失败就整体回滚，
 库保持在上一个版本。
 
 事务用 `Immediate` 立刻拿写锁，并在锁内**重新读一次**已执行序号。这样两个进程同时
 打开同一个库时，后到的那个会看到前一个已经做完，不会重复建列。
 
-改结构的方式是追加一条新序号的脚本，已有的脚本不动。
+改结构的方式是追加一版新序号的迁移，已有的迁移不动。
 
 ## JSON 列
 
@@ -182,6 +183,8 @@ created_at / created_by / updated_at / updated_by / deleted_at / remark
 - 内置智能体与内置技能不能删除，只能禁用；内置智能体按 `is_builtin && agent_slug` 判重。
 - 删除供应商时连带软删除其模型并清空槽位绑定；删除模型时清空对应槽位绑定。
 - 槽位解析：未绑定或已停用的槽位回退到主对话模型；主对话没有配置时返回 `None`。
+- 工作流目标章数夹在 1–999；写作节点目标字数夹在 100–50000；节点重排按给定顺序
+  重写 `sort_order`，不在列表里的节点保持原位；运行摘要追加式写入，运行结束时补状态与结束时间。
 
 ## 导出
 

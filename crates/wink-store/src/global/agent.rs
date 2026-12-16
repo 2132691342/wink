@@ -36,10 +36,12 @@ impl Store {
     /// 数据库错误。
     pub fn create_agent(&self, agent: &Agent) -> Result<Agent> {
         let now = wink_core::now_ms();
+        let actor = crate::actor_or_user(&agent.created_by);
         self.connection.execute(
             "INSERT INTO agents (agent_scope, work_id, agent_name, agent_description, system_prompt, agent_role,
-                    is_enabled, model_id, tool_allowlist, is_builtin, agent_slug, sort_order, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+                    is_enabled, model_id, tool_allowlist, is_builtin, agent_slug, sort_order, created_at, created_by,
+                    updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?13, ?14)",
             params![
                 enum_text(&agent.agent_scope),
                 agent.work_id,
@@ -54,13 +56,16 @@ impl Store {
                 agent.agent_slug,
                 agent.sort_order,
                 now,
+                actor,
             ],
         )?;
         let id = self.connection.last_insert_rowid();
         Ok(Agent {
             id,
             created_at: now,
+            created_by: actor.clone(),
             updated_at: now,
+            updated_by: actor,
             ..agent.clone()
         })
     }
@@ -89,7 +94,7 @@ impl Store {
                 agent.agent_slug,
                 agent.sort_order,
                 wink_core::now_ms(),
-                agent.updated_by,
+                crate::actor_or_user(&agent.updated_by),
                 agent.remark,
             ],
         )?;
@@ -102,8 +107,8 @@ impl Store {
     pub fn delete_agent(&self, id: Id) -> Result<()> {
         let now = wink_core::now_ms();
         let deleted = self.connection.execute(
-            "UPDATE agents SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1 AND is_builtin = 0",
-            params![id, now],
+            "UPDATE agents SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1 AND is_builtin = 0",
+            params![id, now, wink_core::Actor::User.label()],
         )?;
         if deleted == 0 {
             return Err(Error::Data("内置智能体不能删除，可以禁用或恢复默认".to_owned()));

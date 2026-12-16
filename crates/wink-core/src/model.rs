@@ -286,6 +286,16 @@ pub struct Outline {
     pub outline_payoff: String,
     /// 备注。
     pub remark: String,
+    /// 创建时间，Unix 毫秒。
+    pub created_at: i64,
+    /// 创建者。
+    pub created_by: String,
+    /// 最后修改时间，Unix 毫秒。
+    pub updated_at: i64,
+    /// 最后修改者。
+    pub updated_by: String,
+    /// 删除时间，Unix 毫秒；`None` 表示未删除。
+    pub deleted_at: Option<i64>,
 }
 
 /// 时间线上的一个节拍。
@@ -307,6 +317,18 @@ pub struct Beat {
     pub beat_result: String,
     /// 预估章数。
     pub estimated_chapters: i64,
+    /// 创建时间，Unix 毫秒。
+    pub created_at: i64,
+    /// 创建者。
+    pub created_by: String,
+    /// 最后修改时间，Unix 毫秒。
+    pub updated_at: i64,
+    /// 最后修改者。
+    pub updated_by: String,
+    /// 删除时间，Unix 毫秒；`None` 表示未删除。
+    pub deleted_at: Option<i64>,
+    /// 备注。
+    pub remark: String,
 }
 
 /// 带触发情境的行为标签。
@@ -706,6 +728,16 @@ pub struct StoryState {
     pub state_payload: serde_json::Value,
     /// 提取时间，Unix 毫秒。
     pub created_at: i64,
+    /// 创建者。
+    pub created_by: String,
+    /// 最后修改时间，Unix 毫秒。
+    pub updated_at: i64,
+    /// 最后修改者。
+    pub updated_by: String,
+    /// 删除时间，Unix 毫秒；`None` 表示未删除。
+    pub deleted_at: Option<i64>,
+    /// 备注。
+    pub remark: String,
 }
 
 /// 创作待办。
@@ -817,4 +849,14 @@ pub struct Tip {
     pub tip_content: String,
     /// 记录时间，Unix 毫秒。
     pub created_at: i64,
+    /// 创建者。
+    pub created_by: String,
+    /// 最后修改时间，Unix 毫秒。
+    pub updated_at: i64,
+    /// 最后修改者。
+    pub updated_by: String,
+    /// 删除时间，Unix 毫秒；`None` 表示未删除。
+    pub deleted_at: Option<i64>,
+    /// 备注。
+    pub remark: String,
 }

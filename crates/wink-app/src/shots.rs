@@ -88,6 +88,22 @@ fn shots() -> Vec<Shot> {
             },
         },
         Shot {
+            shot_name: "13-workspace-workflow",
+            width: 1440.0,
+            height: 900.0,
+            setup: |app| {
+                let _ = app.open_work(1);
+                if let Some(workspace) = &mut app.workspace {
+                    workspace.nav = workspace::Nav::Workflow;
+                    if workspace.workflows.is_empty() {
+                        workspace.create_workflow("整本书流水线");
+                    } else {
+                        workspace.open_workflow(workspace.workflows.first().map(|workflow| workflow.id));
+                    }
+                }
+            },
+        },
+        Shot {
             shot_name: "07-workspace-todo",
             width: 1440.0,
             height: 900.0,
@@ -118,7 +134,7 @@ fn shots() -> Vec<Shot> {
             height: 800.0,
             setup: |app| {
                 app.show_settings = true;
-                app.settings.section = settings::Section::Slots;
+                app.settings.settings_section = settings::Section::Slots;
             },
         },
         Shot {
@@ -127,7 +143,7 @@ fn shots() -> Vec<Shot> {
             height: 800.0,
             setup: |app| {
                 app.show_settings = true;
-                app.settings.section = settings::Section::Agents;
+                app.settings.settings_section = settings::Section::Agents;
             },
         },
         Shot {
@@ -136,7 +152,7 @@ fn shots() -> Vec<Shot> {
             height: 800.0,
             setup: |app| {
                 app.show_settings = true;
-                app.settings.section = settings::Section::Usage;
+                app.settings.settings_section = settings::Section::Usage;
             },
         },
     ]
@@ -283,6 +299,7 @@ fn seed(app: &mut Wink) -> Result<(), String> {
         outline_stakes: "断剑被夺，林渊会失去唯一的线索。".to_owned(),
         outline_payoff: "断剑在林渊手里重铸。".to_owned(),
         remark: String::new(),
+        ..wink_core::model::Outline::default()
     })
     .map_err(map)?;
     for (timepoint, goal) in [

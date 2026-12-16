@@ -8,6 +8,7 @@ mod error;
 pub mod model;
 pub mod skill;
 pub mod text;
+pub mod workflow;
 
 pub use error::{Error, Result};
 
@@ -27,6 +28,8 @@ pub enum Actor {
     Import,
     /// 从历史版本恢复。
     Rollback,
+    /// 自动化工作流写入。
+    Workflow,
 }
 
 impl Actor {
@@ -37,6 +40,7 @@ impl Actor {
             Actor::Agent => "agent",
             Actor::Import => "import",
             Actor::Rollback => "rollback",
+            Actor::Workflow => "workflow",
         }
     }
 
@@ -46,6 +50,7 @@ impl Actor {
             "agent" => Actor::Agent,
             "import" => Actor::Import,
             "rollback" => Actor::Rollback,
+            "workflow" => Actor::Workflow,
             _ => Actor::User,
         }
     }

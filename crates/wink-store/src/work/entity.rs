@@ -79,7 +79,7 @@ impl WorkDb {
                 entity.parent_id,
                 to_json(&entity.entity_properties),
                 wink_core::now_ms(),
-                entity.updated_by,
+                crate::actor_or_user(&entity.updated_by),
                 entity.remark,
             ],
         )?;
@@ -95,6 +95,7 @@ impl WorkDb {
     pub fn delete_entity(&self, id: Id) -> Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         let entity_kind: Option<String> = transaction
             .query_row("SELECT entity_kind FROM entities WHERE id = ?1", params![id], |row| {
                 row.get(0)
@@ -102,15 +103,18 @@ impl WorkDb {
             .optional()?;
         if let Some(entity_kind) = entity_kind {
             transaction.execute(
-                "UPDATE relations SET deleted_at = ?3, updated_at = ?3
+                "UPDATE relations SET deleted_at = ?3, updated_at = ?3, updated_by = ?4
                  WHERE deleted_at IS NULL AND ((source_kind = ?2 AND source_id = ?1) OR (target_kind = ?2 AND target_id = ?1))",
-                params![id, entity_kind, now],
+                params![id, entity_kind, now, actor],
             )?;
-            transaction.execute("UPDATE entities SET parent_id = NULL WHERE parent_id = ?1", params![id])?;
+            transaction.execute(
+                "UPDATE entities SET parent_id = NULL, updated_at = ?2, updated_by = ?3 WHERE parent_id = ?1",
+                params![id, now, actor],
+            )?;
         }
         transaction.execute(
-            "UPDATE entities SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now],
+            "UPDATE entities SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, actor],
         )?;
         transaction.commit()?;
         Ok(())

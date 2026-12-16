@@ -169,16 +169,18 @@ fn yaml_line(key: &str, value: &str) -> String {
 }
 
 /// 调用名允许的字符：字母、数字、下划线、连字符；不以连字符开头；最长 64 个字符。
-pub fn is_valid_call_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 64
-        && !name.starts_with('-')
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+pub fn is_valid_call_name(call_name: &str) -> bool {
+    !call_name.is_empty()
+        && call_name.len() <= 64
+        && !call_name.starts_with('-')
+        && call_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// 技能的工具调用名。`explicit` 有效时直接使用；名称只含字母数字时按单词连字符化；
 /// 含中文等字符时用内容哈希生成稳定的 `skill-xxxxxxxx`。
-pub fn call_name(name: &str, explicit: Option<&str>) -> String {
+pub fn call_name(skill_name: &str, explicit: Option<&str>) -> String {
     if let Some(explicit) = explicit.map(str::trim)
         && is_valid_call_name(explicit)
     {
@@ -186,7 +188,7 @@ pub fn call_name(name: &str, explicit: Option<&str>) -> String {
     }
     let mut slug = String::new();
     let mut ascii_only = true;
-    for c in name.trim().chars() {
+    for c in skill_name.trim().chars() {
         if c.is_ascii_alphanumeric() {
             if !slug.is_empty() && !slug.ends_with('-') && !slug.ends_with('_') && c.is_ascii_uppercase() {
                 // 驼峰边界：`ChapterWriting` → `chapter-writing`。
@@ -209,7 +211,7 @@ pub fn call_name(name: &str, explicit: Option<&str>) -> String {
     if ascii_only && !slug.is_empty() && !slug.starts_with(|c: char| c.is_ascii_digit()) {
         return slug.chars().take(64).collect();
     }
-    format!("skill-{}", &sha256_hex(name.trim().as_bytes())[..8])
+    format!("skill-{}", &sha256_hex(skill_name.trim().as_bytes())[..8])
 }
 
 /// 内容的 SHA-256，小写十六进制。

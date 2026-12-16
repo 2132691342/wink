@@ -151,6 +151,8 @@ pub enum DeleteAction {
     Collection(wink_core::Id),
     /// 删除时间线节拍。
     Beat(wink_core::Id),
+    /// 删除自动化工作流。
+    Workflow(wink_core::Id),
 }
 
 impl DeleteAction {
@@ -166,6 +168,7 @@ impl DeleteAction {
             DeleteAction::Foreshadowing(_) => "伏笔",
             DeleteAction::Collection(_) => "集合",
             DeleteAction::Beat(_) => "节拍",
+            DeleteAction::Workflow(_) => "工作流",
         }
     }
 }
@@ -341,6 +344,14 @@ impl Wink {
                     workspace.export_note = Some((note, error));
                 }
             }
+            JobResult::WorkflowDone { .. } => {
+                if let Some(workspace) = &mut self.workspace {
+                    let _ = self.store.refresh_word_count(workspace.work.id);
+                }
+                if let Some(workspace) = &mut self.workspace {
+                    workspace.on_job_result(result);
+                }
+            }
             other => {
                 if let Some(workspace) = &mut self.workspace {
                     workspace.on_job_result(other);
@@ -357,6 +368,10 @@ impl Wink {
     /// 画出顶栏与主体。
     fn page(&mut self, ui: &mut Ui<'_>) {
         self.drain_jobs();
+        // 第一次打开且引导尚未完成：先进入全屏引导，再画主界面。
+        if !self.onboarding_open && self.workspace.is_none() && onboarding::pending(&self.store) {
+            self.onboarding_open = true;
+        }
         let theme = ui.theme();
         ui.column().fill().bg(theme.background).children(|ui| {
             ui.container(
@@ -422,13 +437,12 @@ impl Wink {
                 Library::show(self, ui);
             }
         });
-        // 第一次打开：进入全屏引导；用户跳过或完成后就不再打扰。
-        if !self.onboarding_open && self.workspace.is_none() && onboarding::pending(&self.store) {
-            self.onboarding_open = true;
-        }
         Self::approval_card(self, ui);
         Self::delete_confirm(self, ui);
         if let Some(fatal) = self.fatal.clone() {
+            if !ui.is_dialog_open("fatal") {
+                ui.open_dialog("fatal");
+            }
             ui.dialog("fatal").title("无法启动").children(|ui| {
                 ui.text(fatal);
                 if button(ui, "fatal-quit", ButtonSpec::new("退出").size(ButtonSize::Medium)) {
@@ -444,20 +458,39 @@ impl Wink {
         let Some(request) = app.confirm_delete.clone() else {
             return;
         };
-        // alert_dialog 只在对话框已打开时才画得出来：第一次进来先把它打开。
         if !ui.is_dialog_open("confirm-delete") {
             ui.open_dialog("confirm-delete");
         }
-        let confirmed = ui
-            .alert_dialog("confirm-delete", &request.confirm_title)
-            .description(&request.confirm_description)
-            .cancel("取消")
-            .confirm("删除")
-            .danger()
-            .confirmed();
+        let mut confirmed = false;
+        ui.dialog("confirm-delete")
+            .title(&request.confirm_title)
+            .children(|ui| {
+                ui.text(&request.confirm_description);
+                ui.row().w_fill().gap(8).justify_end().children(|ui| {
+                    if button(
+                        ui,
+                        "confirm-delete-cancel",
+                        ButtonSpec::new("取消")
+                            .look(ButtonLook::Outline)
+                            .size(ButtonSize::Medium),
+                    ) {
+                        ui.close_dialog("confirm-delete");
+                    }
+                    if button(
+                        ui,
+                        "confirm-delete-ok",
+                        ButtonSpec::new("删除")
+                            .look(ButtonLook::Danger)
+                            .size(ButtonSize::Medium),
+                    ) {
+                        confirmed = true;
+                        ui.close_dialog("confirm-delete");
+                    }
+                });
+            });
         if !confirmed {
             // 取消、Esc、点外面都走这里：什么都不做。
-            if !ui.is_dialog_open("confirm-delete") {
+            if !ui.is_dialog_open("confirm-delete") || ui.dialog_dismissed("confirm-delete") {
                 app.confirm_delete = None;
             }
             return;
@@ -554,8 +587,8 @@ impl Wink {
             }
             DeleteAction::Collection(id) => match self.store.delete_collection(id) {
                 Ok(()) => {
-                    if self.library.filter == Some(id) {
-                        self.library.filter = None;
+                    if self.library.filter_collection == Some(id) {
+                        self.library.filter_collection = None;
                     }
                     self.library.reload(&self.store);
                     self.notify("集合已删除", false);
@@ -572,6 +605,19 @@ impl Wink {
                     Err(error) => self.notify(format!("删除失败：{error}"), true),
                 }
             }
+            DeleteAction::Workflow(id) => {
+                let Some(workspace) = &mut self.workspace else { return };
+                match workspace.db.delete_workflow(id) {
+                    Ok(()) => {
+                        if workspace.workflow == Some(id) {
+                            workspace.open_workflow(None);
+                        }
+                        workspace.reload();
+                        self.notify("工作流已删除", false);
+                    }
+                    Err(error) => self.notify(format!("删除失败：{error}"), true),
+                }
+            }
         }
     }
 
@@ -580,6 +626,9 @@ impl Wink {
         let Some((request, _)) = app.approval.clone() else {
             return;
         };
+        if !ui.is_dialog_open("approval") {
+            ui.open_dialog("approval");
+        }
         ui.dialog("approval").title("AI 请求执行操作").children(|ui| {
             ui.text(format!("{}：{}", request.effect.label(), request.approval_summary));
             ui.text(format!("工具 {}", request.tool_name)).muted().text_sm();
@@ -614,10 +663,17 @@ impl Wink {
                     ) && let Some((_, answer)) = app.approval.take()
                     {
                         let _ = answer.send(decision);
+                        ui.close_dialog("approval");
                     }
                 }
             });
         });
+        // Esc 或点遮罩关掉对话框：按拒绝处理，别让后台线程一直等着。
+        if ui.dialog_dismissed("approval")
+            && let Some((_, answer)) = app.approval.take()
+        {
+            let _ = answer.send(wink_agent::ApprovalDecision::Deny);
+        }
     }
 
     /// 界面主题：靛蓝主色的浅色与深色。

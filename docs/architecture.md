@@ -111,7 +111,7 @@ App::update()  ←── Waker ─────────┘
    └─ drain_jobs() → apply(JobResult)
 ```
 
-`runner::Job` 有十种：
+`runner::Job` 有十一种：
 
 | 任务 | 干什么 |
 | --- | --- |
@@ -125,9 +125,15 @@ App::update()  ←── Waker ─────────┘
 | `ImportSkillGit` | 从 Git 仓库导入技能包 |
 | `ImportSkillDir` | 从本地目录导入技能包 |
 | `Export` | 把作品导出到文件 |
+| `Workflow` | 运行一条自动化工作流（章纲 → 逐章写作 → 审核） |
 
-每种任务有一个 `JobTag`（`Session` / `Chapter` / `Provider` / `Global` / `Files`），
+每种任务有一个 `JobTag`（`Session` / `Chapter` / `Provider` / `Global` / `Files` / `Workflow`），
 取消标志按 tag 记录，所以「停止」只停当前这件事。任务结束时无论成功失败都会清除标志。
+
+自动化工作流不走工具循环，而是直接调用模型并把结果写进作品库：素材节点（人物、设定、
+细节、规范、限制）拼成素材包注入系统提示，章纲节点规划本次要写的若干章，写作节点按章
+逐章写出正文，审核节点检查并在开启自动修订时改好。运行进度通过 `WorkflowProgress`
+事件实时送回界面，完成后送出 `WorkflowDone`。
 
 导入与导出不联网，但会读写大文件、逐章建库，同样放到后台，避免窗口假死。
 审批是唯一需要界面回话的后台动作：`ChannelResponder` 通过通道把审批请求送给界面，
@@ -164,7 +170,7 @@ Wink: cpui::App
   works/
     <id>.sqlite         每部作品一个库：章节树、大纲、人物、实体、关系、
                         伏笔、文档、会话、消息、规则、技能、记忆、版本、
-                        故事状态、待办、灵感
+                        故事状态、待办、灵感、工作流
   media/                图片等附件
   backups/
   logs/
@@ -187,6 +193,8 @@ Wink: cpui::App
 - 要在不同用途下用不同模型 → 加一个槽位（`wink-core` 的 `Slot`）。
 - 要在系统提示里多一段 → 加到 `prompt::assemble` 的段落序列里，并加一个
   `PromptOptions` 开关，让快捷动作等场景能关掉它。
+- 要让模型按流程连续产出 → 在 `wink-agent/src/workflow.rs` 加节点种类与执行逻辑，
+  在 `wink-app` 的工作流面板里暴露配置。
 - 要在界面加一个页面 → 在 `workspace/` 下新增模块，复用 `ui_kit` 与 `detail_kit`。
 
 跨越层的改动要顺着依赖链做：改了 `wink-core` 的字段，`wink-store` 的读写、
@@ -199,7 +207,7 @@ Wink: cpui::App
 | 本文 | 分层、依赖方向、一次对话的完整链路、后台任务、界面与数据目录 |
 | [数据层](store.md) | 表结构、审计字段、软删除、迁移、JSON 列、错误类型、连接设置 |
 | [模型网关](ai.md) | 统一报文、四个协议的实际差别、SSE 读取、地址拼接、错误分类 |
-| [智能体](agent.md) | 工具循环、41 个工具、权限判定、提示组装、记忆、技能包、消痕 |
+| [智能体](agent.md) | 工具循环、41 个工具、权限判定、提示组装、记忆、技能包、快捷动作、自动化工作流 |
 | [界面](app.md) | 界面分区、自绘按钮五态、工作区状态、不丢稿、删除确认、离屏渲染 |
 | [测试](testing.md) | 测试原则、各 crate 场景、测试装置、跑法 |
 

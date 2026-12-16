@@ -43,8 +43,8 @@ fn step_a_new_workspace_opens_the_first_chapter() {
     assert_eq!(workspace.current.as_ref().map(|c| c.id), Some(chapter.id));
     assert_eq!(workspace.draft, "");
     assert!(!workspace.dirty());
-    assert!(workspace.expanded.contains(&volume.id));
-    assert_eq!(workspace.model, None);
+    assert!(workspace.expanded_volumes.contains(&volume.id));
+    assert_eq!(workspace.chat_model, None);
 }
 fn step_autosave_waits_for_the_typing_to_settle() {
     let fixture = fixture();
@@ -140,7 +140,7 @@ fn step_sending_stores_the_user_message_and_returns_a_job() {
         .store
         .upsert_model(provider.id, "m", "m", wink_core::ai::ModelCaps::default())
         .unwrap();
-    workspace.model = Some(model.id);
+    workspace.chat_model = Some(model.id);
 
     assert!(workspace.send("  ".to_owned()).is_none());
     let job = workspace.send("写一段".to_owned()).expect("应返回任务");
@@ -236,7 +236,7 @@ fn step_action_results_are_held_until_applied() {
     let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
     workspace.draft = "他走了。".to_owned();
     assert!(workspace.act(ActionKind::Polish, None).is_none(), "没有模型时不发起");
-    workspace.model = Some(1);
+    workspace.chat_model = Some(1);
     let job = workspace
         .act(ActionKind::Humanize, Some("他走了。".to_owned()))
         .unwrap();
@@ -258,27 +258,80 @@ fn step_navigation_and_time_formatting_are_defined() {
         assert!(!nav.label().is_empty());
         let _ = nav.icon();
     }
-    assert_eq!(Nav::ALL.len(), 8);
+    assert_eq!(Nav::ALL.len(), 9);
 
     assert_eq!(history::format_time(0), "1970-01-01 00:00");
     // 2026-01-02 03:04（UTC）。
     assert_eq!(history::format_time(1_767_323_040_000), "2026-01-02 03:04");
     assert_eq!(history::format_time(-1000), "1969-12-31 23:59");
 }
-/// 工作区打开、自动保存、切章保存、保存快照与字数刷新。
+/// 工作区全链路：打开、自动保存、切章保存、快照与字数、发送消息、任务结果、快捷动作、工作流与导航。
 #[test]
-fn workspace_open_autosave_switch_and_save_flow() {
+fn workspace_flows_cover_autosave_chat_actions_and_workflow() {
     step_a_new_workspace_opens_the_first_chapter();
     step_autosave_waits_for_the_typing_to_settle();
     step_switching_chapters_saves_the_draft_first();
     step_saving_writes_the_draft_once_and_refreshes_the_word_count();
-}
-
-/// 发送消息、后台结果落地、快捷动作与导航/时间格式化。
-#[test]
-fn workspace_chat_job_results_and_actions_flow() {
     step_sending_stores_the_user_message_and_returns_a_job();
     step_job_results_are_applied_to_the_session();
     step_action_results_are_held_until_applied();
+    step_workflow_state_flows_from_creation_to_job_result();
     step_navigation_and_time_formatting_are_defined();
+}
+
+/// 工作流：新建默认节点、重排、运行任务与进度/完成结果落地。
+fn step_workflow_state_flows_from_creation_to_job_result() {
+    let fixture = fixture();
+    let work = fixture.store.create_work("测试", "").unwrap();
+    let db = fixture.store.open_work(work.id).unwrap();
+    let work = fixture.store.work(work.id).unwrap().unwrap();
+    let mut workspace = Workspace::new(work, db, &fixture.store).unwrap();
+
+    let workflow_id = workspace.create_workflow("整本书流水线").expect("应建好工作流");
+    assert_eq!(workspace.workflow, Some(workflow_id));
+    assert_eq!(workspace.workflow_nodes.len(), 5, "默认带人物、设定、章纲、写作、审核");
+    assert_eq!(workspace.workflows.len(), 1);
+
+    // 节点重排：把最后一个节点上移一位。
+    let last = workspace.workflow_nodes.last().unwrap().id;
+    workspace.move_workflow_node(last, -1);
+    assert_eq!(workspace.workflow_nodes[3].id, last);
+
+    // 没有模型时不能发起运行。
+    assert!(workspace.run_workflow(workflow_id).is_none());
+    let provider = fixture
+        .store
+        .create_provider("P", wink_core::ai::Protocol::OpenAi, "https://x", "k")
+        .unwrap();
+    let model = fixture
+        .store
+        .upsert_model(provider.id, "m", "m", wink_core::ai::ModelCaps::default())
+        .unwrap();
+    workspace.chat_model = Some(model.id);
+    let job = workspace.run_workflow(workflow_id).expect("有模型时应返回任务");
+    assert!(matches!(job, Job::Workflow { workflow, model: id, .. } if workflow == workflow_id && id == model.id));
+
+    // 进度与完成结果落地。
+    workspace.on_job_result(JobResult::WorkflowProgress {
+        workflow: workflow_id,
+        done: 2,
+        total: 5,
+        step_text: "已写出第 1 章".to_owned(),
+    });
+    assert_eq!(workspace.workflow_progress, Some((2, 5, "已写出第 1 章".to_owned())));
+    workspace.on_job_result(JobResult::WorkflowDone {
+        workflow: workflow_id,
+        run_status: wink_core::workflow::WorkflowRunStatus::Completed,
+        run_summary: "完成".to_owned(),
+        chapters_written: 2,
+    });
+    assert!(workspace.workflow_progress.is_none());
+    let (note, error) = workspace.workflow_note.clone().unwrap();
+    assert!(note.contains("写出 2 章"), "{note}");
+    assert!(!error);
+
+    // 失败：清掉进度并给出错误提示。
+    workspace.workflow_progress = Some((1, 5, "写作中".to_owned()));
+    workspace.on_job_failed(JobTag::Workflow(workflow_id), "模型调用失败");
+    assert!(workspace.workflow_progress.is_none());
 }

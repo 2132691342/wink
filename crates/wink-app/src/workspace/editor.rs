@@ -19,6 +19,7 @@ use super::outline::outline_detail;
 use super::skill::skill_detail;
 use super::state::Nav;
 use super::todo::todo_detail;
+use super::workflow::workflow_detail;
 use super::world::entity_detail;
 
 /// 主区：当前导航项的内容。
@@ -35,6 +36,7 @@ pub(super) fn main_area(workspace: &mut Workspace, ui: &mut Ui<'_>) {
             Nav::Outline => outline_detail(workspace, ui),
             Nav::Documents => document_detail(workspace, ui),
             Nav::Skills => skill_detail(workspace, ui),
+            Nav::Workflow => workflow_detail(workspace, ui),
             Nav::Todo => todo_detail(workspace, ui),
         });
 }
@@ -59,7 +61,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     let acting = workspace.acting();
     let dirty = workspace.dirty();
     // 没绑模型时 AI 相关的按钮点了也没有用，干脆禁用并在悬停提示里说清楚原因。
-    let has_model = workspace.model.is_some();
+    let has_model = workspace.chat_model.is_some();
     let no_model_hint = "先在设置里绑定一个模型";
 
     // 顶部工具栏：左侧保存与快捷动作，右侧字数、定稿与面板开关。
@@ -193,6 +195,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         wink_core::model::ChangeSource::Ai,
                     );
                     workspace.draft = result.clone();
+                    workspace.note_edit();
                     workspace.action_result = None;
                 }
                 if button(
@@ -202,6 +205,7 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                 ) {
                     workspace.draft.push('\n');
                     workspace.draft.push_str(&result);
+                    workspace.note_edit();
                     workspace.action_result = None;
                 }
                 if button(
@@ -256,17 +260,17 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         .tone(status_tone(chapter.chapter_status));
                 });
                 ui.separator();
-                let input = ui
+                let body_input = ui
                     .textarea(&mut workspace.draft)
                     .unframed()
                     .h_fill()
                     .w_fill()
                     .response();
-                if input.changed() {
+                if body_input.changed() {
                     // 改动先记下来，停手两秒后由 poll_autosave 落盘。
                     workspace.note_edit();
                 }
-                if let Some(selection) = ui.text_selection(&input) {
+                if let Some(selection) = ui.text_selection(&body_input) {
                     let selected = workspace.draft.get(selection.range()).unwrap_or("").to_owned();
                     if !selected.trim().is_empty() {
                         // 选中的文字用于快捷动作；Ctrl/⌘+J 直接扩写选中的那一段。
@@ -294,11 +298,11 @@ fn editor(workspace: &mut Workspace, ui: &mut Ui<'_>) {
             current.updated_by = wink_core::Actor::User.label().to_owned();
             let _ = workspace.db.update_chapter(current);
         }
-        if let Some(model) = workspace.model {
+        if let Some(chat_model) = workspace.chat_model {
             crate::runner::start(Job::Chronicle {
                 work: workspace.work.id,
                 chapter: chapter.id,
-                model,
+                model: chat_model,
             });
         }
         workspace.reload();
@@ -418,6 +422,7 @@ fn chapter_meta(workspace: &mut Workspace, ui: &mut Ui<'_>, chapter: &wink_core:
             .fill_width();
         if button(ui, "chapter-typeset", spec) {
             workspace.draft = wink_core::text::typeset(&workspace.draft, &wink_core::text::TypesetOptions::web());
+            workspace.note_edit();
         }
     });
 }

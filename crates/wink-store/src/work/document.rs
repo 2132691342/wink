@@ -55,7 +55,7 @@ impl WorkDb {
                 document.document_title.trim(),
                 document.document_content,
                 wink_core::now_ms(),
-                document.updated_by,
+                crate::actor_or_user(&document.updated_by),
                 document.remark,
             ],
         )?;
@@ -68,14 +68,15 @@ impl WorkDb {
     pub fn delete_document(&self, id: Id) -> Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         transaction.execute(
-            "UPDATE documents SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now],
+            "UPDATE documents SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, actor],
         )?;
         transaction.execute(
-            "UPDATE documents SET deleted_at = ?2, updated_at = ?2
+            "UPDATE documents SET deleted_at = ?2, updated_at = ?2, updated_by = ?3
              WHERE parent_id = ?1 AND deleted_at IS NULL",
-            params![id, now],
+            params![id, now, actor],
         )?;
         transaction.commit()?;
         Ok(())

@@ -71,7 +71,10 @@ pub fn migrate_global(connection: &Connection) -> Result<usize> {
 /// # Errors
 /// 见 [`apply`]。
 pub fn migrate_work(connection: &Connection) -> Result<usize> {
-    apply(connection, &[(1, schema::WORK_1), (2, schema::WORK_V2)])
+    apply(
+        connection,
+        &[(1, schema::WORK_1), (2, schema::WORK_V2), (3, schema::WORK_V3)],
+    )
 }
 
 /// 数据库的完整性检查结果：空表示完好。

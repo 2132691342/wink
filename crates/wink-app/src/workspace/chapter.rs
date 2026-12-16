@@ -17,6 +17,7 @@ use super::outline::beats_list;
 use super::skill::skill_list;
 use super::state::Nav;
 use super::todo::todo_list;
+use super::workflow::workflow_list;
 use super::world::entity_list;
 
 /// 工作区左侧导航栏与章节树。
@@ -60,6 +61,7 @@ pub(super) fn nav_bar(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                     Nav::Outline => beats_list(workspace, ui),
                     Nav::Documents => document_list(workspace, ui),
                     Nav::Skills => skill_list(workspace, ui),
+                    Nav::Workflow => workflow_list(workspace, ui),
                     Nav::Todo => todo_list(workspace, ui),
                 });
         });
@@ -143,6 +145,7 @@ fn nav_badge(workspace: &Workspace, nav: Nav) -> Option<String> {
         Nav::Outline => (!workspace.beats.is_empty()).then(|| workspace.beats.len().to_string()),
         Nav::Documents => (!workspace.documents.is_empty()).then(|| workspace.documents.len().to_string()),
         Nav::Skills => (!workspace.skills.is_empty()).then(|| workspace.skills.len().to_string()),
+        Nav::Workflow => (!workspace.workflows.is_empty()).then(|| workspace.workflows.len().to_string()),
         Nav::Todo => {
             let open = workspace
                 .db
@@ -166,6 +169,7 @@ fn nav_panel_title(nav: Nav) -> &'static str {
         Nav::Outline => "时间线节拍",
         Nav::Documents => "设定文档",
         Nav::Skills => "技能列表",
+        Nav::Workflow => "自动化工作流",
         Nav::Todo => "待办速览",
     }
 }
@@ -223,7 +227,7 @@ fn chapter_tree(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     }
 
     for volume in &volumes {
-        let open_now = workspace.expanded.contains(&volume.id);
+        let open_now = workspace.expanded_volumes.contains(&volume.id);
         ui.key(volume.id, |ui| {
             let row = ui
                 .row()
@@ -251,9 +255,9 @@ fn chapter_tree(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         .tooltip(label),
                 ) {
                     if open_now {
-                        workspace.expanded.remove(&volume.id);
+                        workspace.expanded_volumes.remove(&volume.id);
                     } else {
-                        workspace.expanded.insert(volume.id);
+                        workspace.expanded_volumes.insert(volume.id);
                     }
                 }
                 ui.text(&volume.chapter_title)
@@ -297,7 +301,7 @@ fn chapter_tree(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         if parent.is_none() {
             match workspace.db.create_chapter(None, ChapterKind::Volume, "正文", None) {
                 Ok(volume) => {
-                    workspace.expanded.insert(volume.id);
+                    workspace.expanded_volumes.insert(volume.id);
                     parent = Some(volume.id);
                 }
                 Err(error) => {
@@ -328,10 +332,7 @@ fn chapter_tree(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         }
     }
     if let Some(id) = open {
-        if workspace.dirty() {
-            // 切换章节前先把未保存的正文落盘，否则编辑器的草稿会被新章节覆盖。
-            workspace.want_save = true;
-        }
+        // open_chapter 会先把当前草稿落盘，再切到新章节。
         workspace.open_chapter(id);
     }
 }

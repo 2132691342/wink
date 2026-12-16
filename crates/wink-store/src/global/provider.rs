@@ -48,9 +48,11 @@ impl Store {
                     row.get(0)
                 })?;
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO providers (provider_name, provider_protocol, provider_base_url, provider_api_key, sort_order, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            "INSERT INTO providers (provider_name, provider_protocol, provider_base_url, provider_api_key, sort_order,
+                    created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?7)",
             params![
                 provider_name.trim(),
                 enum_text(&provider_protocol),
@@ -58,6 +60,7 @@ impl Store {
                 provider_api_key.trim(),
                 next,
                 now,
+                actor,
             ],
         )?;
         let id = self.connection.last_insert_rowid();
@@ -83,7 +86,7 @@ impl Store {
                 provider.is_enabled,
                 provider.sort_order,
                 wink_core::now_ms(),
-                provider.updated_by,
+                crate::actor_or_user(&provider.updated_by),
                 provider.remark,
             ],
         )?;
@@ -95,18 +98,19 @@ impl Store {
     /// 数据库错误。
     pub fn delete_provider(&self, id: Id) -> Result<()> {
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         let transaction = self.connection.unchecked_transaction()?;
         transaction.execute(
-            "UPDATE models SET deleted_at = ?2, updated_at = ?2 WHERE provider_id = ?1",
-            params![id, now],
+            "UPDATE models SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE provider_id = ?1",
+            params![id, now, actor],
         )?;
         transaction.execute(
             "UPDATE slots SET model_id = NULL WHERE model_id IN (SELECT id FROM models WHERE provider_id = ?1)",
             params![id],
         )?;
         transaction.execute(
-            "UPDATE providers SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now],
+            "UPDATE providers SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, actor],
         )?;
         transaction.commit()?;
         Ok(())
@@ -160,13 +164,16 @@ impl Store {
         model_caps: ModelCaps,
     ) -> Result<Model> {
         let now = wink_core::now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO models (provider_id, model_name, model_label, supports_tools, supports_streaming, supports_vision, supports_reasoning, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+            "INSERT INTO models (provider_id, model_name, model_label, supports_tools, supports_streaming, supports_vision,
+                    supports_reasoning, created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?9)
              ON CONFLICT (provider_id, model_name) DO UPDATE SET
                 model_label = excluded.model_label, supports_tools = excluded.supports_tools,
                 supports_streaming = excluded.supports_streaming, supports_vision = excluded.supports_vision,
-                supports_reasoning = excluded.supports_reasoning, updated_at = excluded.updated_at",
+                supports_reasoning = excluded.supports_reasoning, updated_at = excluded.updated_at,
+                updated_by = excluded.updated_by",
             params![
                 provider_id,
                 model_name.trim(),
@@ -176,6 +183,7 @@ impl Store {
                 model_caps.supports_vision,
                 model_caps.supports_reasoning,
                 now,
+                actor,
             ],
         )?;
         let id: Id = self.connection.query_row(
@@ -195,8 +203,8 @@ impl Store {
         let transaction = self.connection.unchecked_transaction()?;
         transaction.execute("UPDATE slots SET model_id = NULL WHERE model_id = ?1", params![id])?;
         transaction.execute(
-            "UPDATE models SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now],
+            "UPDATE models SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, wink_core::Actor::User.label()],
         )?;
         transaction.commit()?;
         Ok(())

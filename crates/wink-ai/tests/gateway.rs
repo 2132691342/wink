@@ -94,7 +94,6 @@ fn history() -> Vec<ChatMessage> {
 }
 
 /// `OpenAI` Chat Completions：端点、请求体、流式增量、工具调用拼装、整段响应、模型列表。
-#[test]
 fn openai_chat_completions_round_trips() {
     assert_eq!(
         openai::chat_url("https://api.openai.com/v1"),
@@ -237,7 +236,6 @@ fn openai_chat_completions_round_trips() {
 }
 
 /// Anthropic Messages：系统提示在顶层，工具调用是内容块，用量分两段合并。
-#[test]
 fn anthropic_messages_round_trips() {
     // 没有 `/v1` 时补上。
     assert_eq!(
@@ -445,7 +443,6 @@ fn anthropic_messages_round_trips() {
 }
 
 /// Gemini：模型名进路径，用 `contents` 与 `systemInstruction`，schema 要收窄。
-#[test]
 fn gemini_generate_content_round_trips() {
     assert_eq!(
         gemini::chat_url("https://generativelanguage.googleapis.com/v1beta", "test-model"),
@@ -538,7 +535,6 @@ fn gemini_generate_content_round_trips() {
 }
 
 /// `OpenAI` Responses：`input` 数组与顶层 `instructions`，工具调用与输出是不同的项。
-#[test]
 fn responses_api_round_trips() {
     assert_eq!(
         responses::chat_url("https://api.openai.com/v1"),
@@ -919,4 +915,14 @@ fn streaming_non_streaming_models_and_protocol_headers_work() {
     );
     assert!(sent.contains("x-goog-api-key: key"), "{sent}");
     assert_eq!(result.reply_message.message_content, "整段");
+}
+
+/// 四种协议（OpenAI Chat / Anthropic / Gemini / Responses）的请求与响应报文往返：
+/// 端点、请求体、流式增量、工具调用拼装与用量统计都对得上。
+#[test]
+fn four_protocols_round_trip_their_wire_contracts() {
+    openai_chat_completions_round_trips();
+    anthropic_messages_round_trips();
+    gemini_generate_content_round_trips();
+    responses_api_round_trips();
 }

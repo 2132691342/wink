@@ -31,10 +31,11 @@ pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
             .enumerate()
             .map(|(index, (name, _, _))| (index, (*name).to_owned()))
             .collect();
-        let mut chosen = 0usize;
         ui.row().w_fill().gap(10).items_center().children(|ui| {
             ui.text("预设").muted().text_sm();
+            let mut chosen = ui.local("provider-preset", || 0usize);
             if ui.select(&mut chosen, &presets).w(220).changed() {
+                ui.local_mut("provider-preset", || 0usize, |saved| *saved = chosen);
                 let (_, protocol, url) = PRESETS[chosen];
                 app.settings.provider_name = PRESETS[chosen].0.to_owned();
                 app.settings.provider_protocol = protocol;

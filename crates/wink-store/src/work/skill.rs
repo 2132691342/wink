@@ -101,7 +101,7 @@ impl WorkDb {
                         skill.is_revoked,
                         skill.skill_source,
                         now,
-                        skill.updated_by,
+                        crate::actor_or_user(&skill.updated_by),
                         skill.remark,
                     ],
                 )?;
@@ -110,10 +110,12 @@ impl WorkDb {
                 id
             }
             None => {
+                let actor = crate::actor_or_user(&skill.created_by);
                 self.connection.execute(
                     "INSERT INTO skills (call_name, skill_name, when_to_use, skill_description, skill_category, skill_body,
-                            is_enabled, is_builtin, skill_version, is_revoked, skill_source, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+                            is_enabled, is_builtin, skill_version, is_revoked, skill_source, created_at, created_by,
+                            updated_at, updated_by)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?12, ?13)",
                     params![
                         skill.call_name,
                         skill.skill_name,
@@ -127,6 +129,7 @@ impl WorkDb {
                         skill.is_revoked,
                         skill.skill_source,
                         now,
+                        actor,
                     ],
                 )?;
                 self.connection.last_insert_rowid()
@@ -227,8 +230,14 @@ impl WorkDb {
     /// 数据库错误。
     pub fn set_skill_state(&self, id: Id, is_enabled: bool, is_revoked: bool) -> Result<()> {
         self.connection.execute(
-            "UPDATE skills SET is_enabled = ?2, is_revoked = ?3, updated_at = ?4 WHERE id = ?1",
-            params![id, is_enabled, is_revoked, wink_core::now_ms()],
+            "UPDATE skills SET is_enabled = ?2, is_revoked = ?3, updated_at = ?4, updated_by = ?5 WHERE id = ?1",
+            params![
+                id,
+                is_enabled,
+                is_revoked,
+                wink_core::now_ms(),
+                wink_core::Actor::User.label()
+            ],
         )?;
         Ok(())
     }
@@ -239,8 +248,8 @@ impl WorkDb {
     pub fn delete_skill(&self, id: Id) -> Result<()> {
         let now = wink_core::now_ms();
         let deleted = self.connection.execute(
-            "UPDATE skills SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1 AND is_builtin = 0",
-            params![id, now],
+            "UPDATE skills SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1 AND is_builtin = 0",
+            params![id, now, wink_core::Actor::User.label()],
         )?;
         if deleted == 0 {
             return Err(Error::Data("内置技能不能删除，可以禁用".to_owned()));

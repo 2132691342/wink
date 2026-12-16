@@ -140,6 +140,15 @@ pub(crate) fn enum_from<T: serde::de::DeserializeOwned>(column: &str, text: &str
         .map_err(|error| conv(Error::Data(format!("列 {column} 的值 {text:?} 无法识别：{error}"))))
 }
 
+/// 审计字段的默认值：调用方没有给出改动来源时记为用户。
+pub(crate) fn actor_or_user(updated_by: &str) -> String {
+    if updated_by.trim().is_empty() {
+        wink_core::Actor::User.label().to_owned()
+    } else {
+        updated_by.to_owned()
+    }
+}
+
 /// 把路径写成文本列。
 pub(crate) fn path_text(path: Option<&std::path::Path>) -> Option<String> {
     path.map(|path| path.to_string_lossy().into_owned())

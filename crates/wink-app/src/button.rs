@@ -94,9 +94,9 @@ pub struct ButtonSpec<'a> {
     /// 只显示图标。
     pub icon_only: bool,
     /// 禁用：变淡，不响应。
-    pub disabled: bool,
+    pub button_disabled: bool,
     /// 加载：显示转圈，不响应。
-    pub loading: bool,
+    pub button_loading: bool,
     /// 悬停提示；`None` 时用按钮文字。
     pub tooltip_text: Option<&'a str>,
     /// 撑满可用宽度。
@@ -112,8 +112,8 @@ impl<'a> ButtonSpec<'a> {
             button_look: ButtonLook::Primary,
             button_size: ButtonSize::Small,
             icon_only: false,
-            disabled: false,
-            loading: false,
+            button_disabled: false,
+            button_loading: false,
             tooltip_text: None,
             fill_width: false,
         }
@@ -144,14 +144,14 @@ impl<'a> ButtonSpec<'a> {
     }
 
     /// 禁用。
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
+    pub fn disabled(mut self, button_disabled: bool) -> Self {
+        self.button_disabled = button_disabled;
         self
     }
 
     /// 加载中。
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
+    pub fn loading(mut self, button_loading: bool) -> Self {
+        self.button_loading = button_loading;
         self
     }
 
@@ -212,7 +212,7 @@ pub fn button(ui: &mut Ui<'_>, button_key: impl Hash, spec: ButtonSpec<'_>) -> b
 
 /// 画一个按钮，返回点击结果与控件的 [`Response`]：下拉菜单之类的弹出层要挂在它上面。
 pub fn button_response(ui: &mut Ui<'_>, button_key: impl Hash, spec: ButtonSpec<'_>) -> (bool, Response) {
-    let live = !spec.disabled && !spec.loading;
+    let live = !spec.button_disabled && !spec.button_loading;
     let tooltip_text = spec.tooltip_text.unwrap_or(spec.button_text);
     // 控件自己持有文字与提示：调用方的字符串只在这一帧有效。
     let owned = OwnedSpec {
@@ -267,12 +267,12 @@ impl<K: Hash> Widget for ActionButton<K> {
             ..owned.spec
         };
         let theme = ui.theme();
-        let live = !spec.disabled && !spec.loading;
+        let live = !spec.button_disabled && !spec.button_loading;
         let font_size = spec.button_size.font_size(&theme);
         let icon_size = font_size + 3.0;
         let gap = theme.spacing * 0.75;
-        let show_text = !spec.icon_only || spec.button_icon.is_none() && !spec.loading;
-        let has_icon = spec.loading || spec.button_icon.is_some();
+        let show_text = !spec.icon_only || spec.button_icon.is_none() && !spec.button_loading;
+        let has_icon = spec.button_loading || spec.button_icon.is_some();
         let fonts = ui.font_system();
         let text_width = if show_text {
             fonts.measure(Font::ui(font_size), spec.button_text)
@@ -337,7 +337,7 @@ impl<K: Hash> Widget for ActionButton<K> {
             ui.request_repaint();
         }
         ui.local_mut((&button_key, "state"), || (false, false), |saved| *saved = state);
-        if spec.loading {
+        if spec.button_loading {
             // 转圈要一直重画。
             ui.request_repaint();
         }
@@ -358,10 +358,10 @@ fn paint(
     if canvas_width <= 0.0 || canvas_height <= 0.0 {
         return;
     }
-    let disabled = spec.disabled && !spec.loading;
-    let scale_y = scale_of(metrics.hover, metrics.pressed, spec.loading);
+    let button_disabled = spec.button_disabled && !spec.button_loading;
+    let scale_y = scale_of(metrics.hover, metrics.pressed, spec.button_loading);
     let scale_x = fit_scale_x(canvas_width, scale_y);
-    let (fill, border, foreground) = colors_of(spec, theme, metrics.hover, metrics.pressed, disabled);
+    let (fill, border, foreground) = colors_of(spec, theme, metrics.hover, metrics.pressed, button_disabled);
     let body = body_rect(canvas_width, canvas_height, metrics);
     let (center_x, center_y) = (body.x + body.w / 2.0, body.y + body.h / 2.0);
     let rect = Rect::new(
@@ -373,12 +373,12 @@ fn paint(
     let radius = theme.radius * scale_x.min(scale_y);
     // 悬停时抬起：阴影出现；按下时贴回去：阴影消失。
     let lift = (metrics.hover - metrics.pressed).max(0.0);
-    if lift > 0.0 && !disabled {
+    if lift > 0.0 && !button_disabled {
         let shadow = Rect::new(rect.x, rect.y + 2.5 * lift, rect.w, rect.h);
         painter.rounded(shadow, radius, theme.shadow.alpha(theme.shadow.a * 3.0 * lift));
     }
     // 主操作与危险操作在悬停/按下时用渐变，颜色变化更明显。
-    let gradient = !disabled && matches!(spec.button_look, ButtonLook::Primary | ButtonLook::Danger);
+    let gradient = !button_disabled && matches!(spec.button_look, ButtonLook::Primary | ButtonLook::Danger);
     if gradient {
         let (top, bottom) = if spec.button_look == ButtonLook::Primary {
             (
@@ -401,7 +401,7 @@ fn paint(
         painter.rounded(rect, radius, fill);
     }
     // 悬停时加一圈柔和的强调色描边，一眼看得出可点。
-    if metrics.hover > 0.0 && !disabled && !spec.loading {
+    if metrics.hover > 0.0 && !button_disabled && !spec.button_loading {
         let ring_color = match spec.button_look {
             ButtonLook::Primary | ButtonLook::Danger => Color::hex(0xffffff).alpha(0.28 * metrics.hover),
             _ => theme.accent.alpha(0.55 * metrics.hover),
@@ -424,7 +424,7 @@ fn paint(
     let font = Font::ui(metrics.font_size * scale_x);
     let side = metrics.icon_size * scale_x;
     let mut x = center_x - content_width * scale_x / 2.0;
-    if spec.loading {
+    if spec.button_loading {
         paint_spinner(
             painter,
             Rect::new(x, center_y - side / 2.0, side, side),
@@ -447,8 +447,8 @@ fn paint(
 }
 
 /// 当前缩放：默认 1，悬停放大，按下缩小，加载时略小。
-fn scale_of(hover: f32, pressed: f32, loading: bool) -> f32 {
-    let base = if loading { LOADING_SCALE } else { 1.0 };
+fn scale_of(hover: f32, pressed: f32, button_loading: bool) -> f32 {
+    let base = if button_loading { LOADING_SCALE } else { 1.0 };
     base + (HOVER_SCALE - 1.0) * hover + (PRESS_SCALE - HOVER_SCALE) * pressed
 }
 
@@ -458,7 +458,7 @@ fn colors_of(
     theme: &Theme,
     hover: f32,
     pressed: f32,
-    disabled: bool,
+    button_disabled: bool,
 ) -> (Color, Option<Color>, Color) {
     let (rest, over, down, foreground, border) = match spec.button_look {
         ButtonLook::Primary => (
@@ -489,12 +489,12 @@ fn colors_of(
         }
     };
     let fill = rest.mix(over, hover).mix(down, pressed);
-    let fill = if spec.loading {
+    let fill = if spec.button_loading {
         fill.mix(theme.muted, 0.35)
     } else {
         fill
     };
-    let alpha = if disabled { theme.disabled_opacity } else { 1.0 };
+    let alpha = if button_disabled { theme.disabled_opacity } else { 1.0 };
     let fade = |color: Color| color.alpha(color.a * alpha);
     (fade(fill), border.map(fade), fade(foreground))
 }

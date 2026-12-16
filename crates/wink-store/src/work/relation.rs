@@ -92,7 +92,7 @@ impl WorkDb {
                 relation.is_active,
                 relation.change_reason,
                 wink_core::now_ms(),
-                relation.updated_by,
+                crate::actor_or_user(&relation.updated_by),
                 relation.remark,
             ],
         )?;
@@ -104,8 +104,8 @@ impl WorkDb {
     /// 数据库错误。
     pub fn delete_relation(&self, id: Id) -> Result<()> {
         self.connection.execute(
-            "UPDATE relations SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, wink_core::now_ms()],
+            "UPDATE relations SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, wink_core::now_ms(), wink_core::Actor::User.label()],
         )?;
         Ok(())
     }

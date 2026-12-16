@@ -486,3 +486,56 @@ CREATE TABLE tips (
     created_at   INTEGER NOT NULL
 );
 "#;
+
+/// 作品库的第三版迁移：自动化工作流、节点与运行记录。
+pub const WORK_V3: &str = r#"
+CREATE TABLE workflows (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    workflow_name         TEXT    NOT NULL,
+    workflow_description  TEXT    NOT NULL DEFAULT '',
+    target_chapter_count  INTEGER NOT NULL DEFAULT 3,
+    is_enabled            INTEGER NOT NULL DEFAULT 1,
+    sort_order            INTEGER NOT NULL DEFAULT 0,
+    created_at            INTEGER NOT NULL,
+    created_by            TEXT    NOT NULL DEFAULT '',
+    updated_at            INTEGER NOT NULL,
+    updated_by            TEXT    NOT NULL DEFAULT '',
+    deleted_at            INTEGER,
+    remark                TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE TABLE workflow_nodes (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    workflow_id      INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    sort_order       INTEGER NOT NULL DEFAULT 0,
+    node_kind        TEXT    NOT NULL DEFAULT 'write',
+    node_title       TEXT    NOT NULL DEFAULT '',
+    node_content     TEXT    NOT NULL DEFAULT '',
+    node_word_count  INTEGER NOT NULL DEFAULT 2000,
+    is_auto_fix      INTEGER NOT NULL DEFAULT 1,
+    is_enabled       INTEGER NOT NULL DEFAULT 1,
+    created_at       INTEGER NOT NULL,
+    created_by       TEXT    NOT NULL DEFAULT '',
+    updated_at       INTEGER NOT NULL,
+    updated_by       TEXT    NOT NULL DEFAULT '',
+    deleted_at       INTEGER,
+    remark           TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX workflow_nodes_workflow ON workflow_nodes(workflow_id, sort_order);
+
+CREATE TABLE workflow_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    workflow_id   INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    run_status    TEXT    NOT NULL DEFAULT 'running',
+    run_summary   TEXT    NOT NULL DEFAULT '',
+    started_at    INTEGER NOT NULL,
+    finished_at   INTEGER,
+    created_at    INTEGER NOT NULL,
+    created_by    TEXT    NOT NULL DEFAULT '',
+    updated_at    INTEGER NOT NULL,
+    updated_by    TEXT    NOT NULL DEFAULT '',
+    deleted_at    INTEGER,
+    remark        TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX workflow_runs_workflow ON workflow_runs(workflow_id, started_at);
+"#;

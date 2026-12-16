@@ -20,11 +20,11 @@ pub struct Library {
     /// 全部集合。
     pub collections: Vec<wink_core::model::Collection>,
     /// 当前选中的集合；`None` 为「全部作品」。
-    pub filter: Option<Id>,
+    pub filter_collection: Option<Id>,
     /// 状态筛选；`None` 为全部状态。
     pub filter_status: Option<WorkStatus>,
     /// 搜索词。
-    pub query: String,
+    pub query_text: String,
     /// 正在编辑的作品；`None` 表示新建。
     pub editing: Option<Id>,
     /// 编辑对话框里的书名。
@@ -60,9 +60,9 @@ impl Library {
         Library {
             works: Vec::new(),
             collections: Vec::new(),
-            filter: None,
+            filter_collection: None,
             filter_status: None,
-            query: String::new(),
+            query_text: String::new(),
             editing: None,
             edit_title: String::new(),
             edit_author: String::new(),
@@ -87,26 +87,26 @@ impl Library {
             .collect();
         self.collections = store.collections().unwrap_or_default();
         if self
-            .filter
+            .filter_collection
             .is_some_and(|id| id != 0 && !self.collections.iter().any(|collection| collection.id == id))
         {
-            self.filter = None;
+            self.filter_collection = None;
         }
     }
 
     /// 清除搜索词与状态筛选，回到「全部作品」。
     pub fn clear_filter(&mut self) {
-        self.filter = None;
+        self.filter_collection = None;
         self.filter_status = None;
-        self.query.clear();
+        self.query_text.clear();
     }
 
     /// 符合当前筛选条件的作品。
     pub fn visible(&self) -> Vec<&WorkEntry> {
-        let query = self.query.trim().to_lowercase();
+        let query_text = self.query_text.trim().to_lowercase();
         self.works
             .iter()
-            .filter(|entry| match self.filter {
+            .filter(|entry| match self.filter_collection {
                 // 集合标识 0 是「未归类」的哨兵：没有加入任何集合的作品。
                 Some(0) => entry.collections.is_empty(),
                 Some(collection) => entry.collections.contains(&collection),
@@ -114,14 +114,14 @@ impl Library {
             })
             .filter(|entry| self.filter_status.is_none_or(|status| entry.work.work_status == status))
             .filter(|entry| {
-                query.is_empty()
-                    || entry.work.work_title.to_lowercase().contains(&query)
-                    || entry.work.author_name.to_lowercase().contains(&query)
+                query_text.is_empty()
+                    || entry.work.work_title.to_lowercase().contains(&query_text)
+                    || entry.work.author_name.to_lowercase().contains(&query_text)
                     || entry
                         .work
                         .work_tags
                         .iter()
-                        .any(|tag| tag.to_lowercase().contains(&query))
+                        .any(|tag| tag.to_lowercase().contains(&query_text))
             })
             .collect()
     }
@@ -219,20 +219,20 @@ impl Library {
                     "collection-all",
                     IconName::Files,
                     "全部作品",
-                    app.library.filter.is_none(),
+                    app.library.filter_collection.is_none(),
                     Some(total.to_string()),
                 ) {
-                    app.library.filter = None;
+                    app.library.filter_collection = None;
                 }
                 if ui_kit::nav_row(
                     ui,
                     "collection-none",
                     IconName::Folder,
                     "未归类",
-                    app.library.filter == Some(0),
+                    app.library.filter_collection == Some(0),
                     Some(unclassified.to_string()),
                 ) {
-                    app.library.filter = Some(0);
+                    app.library.filter_collection = Some(0);
                 }
                 for collection in app.library.collections.clone() {
                     let id = collection.id;
@@ -247,10 +247,10 @@ impl Library {
                         ("collection", id),
                         IconName::FolderOpen,
                         &collection.collection_name,
-                        app.library.filter == Some(id),
+                        app.library.filter_collection == Some(id),
                         Some(count.to_string()),
                     ) {
-                        app.library.filter = Some(id);
+                        app.library.filter_collection = Some(id);
                     }
                 }
                 ui.separator();
@@ -274,7 +274,7 @@ impl Library {
                     .library
                     .collections
                     .iter()
-                    .find(|c| Some(c.id) == app.library.filter)
+                    .find(|c| Some(c.id) == app.library.filter_collection)
                     .cloned()
                     && button(
                         ui,
@@ -355,7 +355,7 @@ impl Library {
             Self::stats(app, ui);
 
             ui.row().w_fill().gap(10).items_center().children(|ui| {
-                ui.text_input(&mut app.library.query)
+                ui.text_input(&mut app.library.query_text)
                     .placeholder("搜索书名、作者、标签")
                     .icon(IconName::Search)
                     .w(280);
@@ -411,7 +411,7 @@ impl Library {
                     .icon(IconName::Settings),
             ) {
                 app.show_settings = true;
-                app.settings.section = settings::Section::Providers;
+                app.settings.settings_section = settings::Section::Providers;
                 app.settings.reload(&app.store);
             }
         });
@@ -860,20 +860,20 @@ mod tests {
             entry(2, "雨夜", WorkStatus::Completed, vec![]),
         ];
         assert_eq!(library.visible().len(), 2);
-        library.filter = Some(7);
+        library.filter_collection = Some(7);
         assert_eq!(library.visible().len(), 1);
-        library.filter = Some(0);
+        library.filter_collection = Some(0);
         assert_eq!(library.visible().len(), 1, "集合 0 表示未归类");
         assert_eq!(library.visible()[0].work.work_title, "雨夜");
-        library.filter = None;
+        library.filter_collection = None;
         library.filter_status = Some(WorkStatus::Completed);
         assert_eq!(library.visible().len(), 1);
         library.filter_status = None;
-        library.query = "回响".to_owned();
+        library.query_text = "回响".to_owned();
         assert_eq!(library.visible().len(), 1);
-        library.query = "玄幻".to_owned();
+        library.query_text = "玄幻".to_owned();
         assert_eq!(library.visible().len(), 2);
-        library.query = "不存在".to_owned();
+        library.query_text = "不存在".to_owned();
         assert!(library.visible().is_empty());
 
         // 编辑对话框：从作品带出表单，新建时清空。

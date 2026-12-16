@@ -15,6 +15,7 @@ mod outline;
 mod skill;
 mod state;
 mod todo;
+mod workflow;
 mod world;
 
 use cpui::Ui;

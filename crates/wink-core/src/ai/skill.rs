@@ -81,8 +81,8 @@ impl ReferenceKind {
     }
 
     /// 按文件扩展名判断种类。
-    pub fn from_extension(name: &str) -> Option<ReferenceKind> {
-        let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase())?;
+    pub fn from_extension(file_name: &str) -> Option<ReferenceKind> {
+        let ext = file_name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase())?;
         match ext.as_str() {
             "md" | "markdown" => Some(ReferenceKind::Markdown),
             "txt" => Some(ReferenceKind::Text),

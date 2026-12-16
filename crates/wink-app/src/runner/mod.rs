@@ -9,6 +9,7 @@ mod files;
 mod job;
 mod memory;
 mod models;
+mod workflow;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -27,6 +28,7 @@ use chronicle::chronicle;
 use job::{execute, gateway, history, model_of};
 use memory::{dream, extract_memory};
 use models::fetch_models;
+use workflow::run_workflow;
 
 #[cfg(test)]
 mod tests;
@@ -160,6 +162,15 @@ pub enum Job {
         /// 导出选项。
         options: wink_store::work::ExportOptions,
     },
+    /// 运行一条自动化工作流。
+    Workflow {
+        /// 作品。
+        work: Id,
+        /// 工作流。
+        workflow: Id,
+        /// 使用的模型。
+        model: Id,
+    },
 }
 
 /// 一项后台任务的归属：用来把结果对回发起它的地方。
@@ -175,6 +186,8 @@ pub enum JobTag {
     Global,
     /// 导入与导出这类本地文件工作。
     Files,
+    /// 自动化工作流。
+    Workflow(Id),
 }
 
 /// 后台任务的结果。
@@ -293,6 +306,28 @@ pub enum JobResult {
         /// 是否是失败。
         error: bool,
     },
+    /// 工作流运行过程中的进度。
+    WorkflowProgress {
+        /// 工作流。
+        workflow: Id,
+        /// 已完成的步数。
+        done: usize,
+        /// 总步数。
+        total: usize,
+        /// 当前一步在做什么。
+        step_text: String,
+    },
+    /// 工作流运行完成。
+    WorkflowDone {
+        /// 工作流。
+        workflow: Id,
+        /// 最终状态。
+        run_status: wink_core::workflow::WorkflowRunStatus,
+        /// 运行摘要。
+        run_summary: String,
+        /// 写出的章节数。
+        chapters_written: usize,
+    },
 }
 
 impl Job {
@@ -307,6 +342,7 @@ impl Job {
             Job::ImportTxt { .. } | Job::ImportSkillGit { .. } | Job::ImportSkillDir { .. } | Job::Export { .. } => {
                 JobTag::Files
             }
+            Job::Workflow { workflow, .. } => JobTag::Workflow(*workflow),
         }
     }
 }

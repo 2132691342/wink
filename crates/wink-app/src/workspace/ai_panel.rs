@@ -14,7 +14,7 @@ use super::Workspace;
 /// AI 面板：对话。
 pub(super) fn ai_panel(workspace: &mut Workspace, ui: &mut Ui<'_>) {
     let theme = ui.theme();
-    let has_model = workspace.model.is_some();
+    let has_model = workspace.chat_model.is_some();
     let busy = workspace.busy();
     ui.column()
         .fill()
@@ -56,12 +56,12 @@ pub(super) fn ai_panel(workspace: &mut Workspace, ui: &mut Ui<'_>) {
                         .loading(extracting)
                         .disabled(busy || !has_model);
                     if button(ui, "memory-extract", spec)
-                        && let (Some(session), Some(model)) = (workspace.session, workspace.model)
+                        && let (Some(session), Some(chat_model)) = (workspace.session, workspace.chat_model)
                     {
                         crate::runner::start(Job::ExtractMemory {
                             work: workspace.work.id,
                             session,
-                            model,
+                            model: chat_model,
                         });
                     }
                     if button(
@@ -225,12 +225,12 @@ fn chat_panel(workspace: &mut Workspace, ui: &mut Ui<'_>, busy: bool) {
             .border(1, theme.border),
     )
     .children(|ui| {
-        let input = ui
-            .textarea(&mut workspace.input)
+        let chat_input = ui
+            .textarea(&mut workspace.chat_input)
             .w_fill()
             .max_rows(6)
             .placeholder("说点什么…（Enter 发送，Shift+Enter 换行）");
-        submit = input.submitted();
+        submit = chat_input.submitted();
         ui.row().w_fill().gap(8).items_center().children(|ui| {
             ui.text("Enter 发送 · 可让它读写章节与设定")
                 .muted()
@@ -238,7 +238,7 @@ fn chat_panel(workspace: &mut Workspace, ui: &mut Ui<'_>, busy: bool) {
                 .truncate()
                 .layout_priority(1.0);
             ui.spacer();
-            let blocked = busy || workspace.model.is_none() || workspace.input.trim().is_empty();
+            let blocked = busy || workspace.chat_model.is_none() || workspace.chat_input.trim().is_empty();
             // 发送中：按钮转圈并禁用，别让人重复发。
             let spec = ButtonSpec::new("发送")
                 .icon(IconName::Send)
@@ -250,7 +250,7 @@ fn chat_panel(workspace: &mut Workspace, ui: &mut Ui<'_>, busy: bool) {
         });
     });
     if submit && !busy {
-        let prompt = std::mem::take(&mut workspace.input);
+        let prompt = std::mem::take(&mut workspace.chat_input);
         if let Some(job) = workspace.send(prompt) {
             crate::runner::start(job);
         }
@@ -286,7 +286,7 @@ fn empty_chat(workspace: &mut Workspace, ui: &mut Ui<'_>) {
         .enumerate()
         {
             if ui_kit::suggestion_chip(ui, ("chat-suggestion", index), suggestion) {
-                workspace.input = suggestion.to_owned();
+                workspace.chat_input = suggestion.to_owned();
             }
         }
     });

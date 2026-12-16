@@ -57,9 +57,11 @@ impl Store {
     /// 数据库错误，或作品库无法创建。
     pub fn create_work(&self, work_title: &str, author_name: &str) -> Result<Work> {
         let now = now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO works (work_title, author_name, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
-            params![work_title.trim(), author_name.trim(), now],
+            "INSERT INTO works (work_title, author_name, created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?3, ?4)",
+            params![work_title.trim(), author_name.trim(), now, actor],
         )?;
         let id = self.connection.last_insert_rowid();
         // 作品库随作品一起建好，之后 open_work 只需迁移。
@@ -91,7 +93,7 @@ impl Store {
                 path_text(work.cover_path.as_deref()),
                 work.word_count,
                 now_ms(),
-                work.updated_by,
+                crate::actor_or_user(&work.updated_by),
                 work.remark,
             ],
         )?;
@@ -104,8 +106,8 @@ impl Store {
     pub fn delete_work(&self, id: Id) -> Result<()> {
         let now = now_ms();
         self.connection.execute(
-            "UPDATE works SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-            params![id, now],
+            "UPDATE works SET deleted_at = ?2, updated_at = ?2, updated_by = ?3 WHERE id = ?1",
+            params![id, now, wink_core::Actor::User.label()],
         )?;
         let path = self.paths.work_db(id);
         for suffix in ["", "-wal", "-shm"] {
@@ -163,19 +165,20 @@ impl Store {
                     row.get(0)
                 })?;
         let now = now_ms();
+        let actor = wink_core::Actor::User.label();
         self.connection.execute(
-            "INSERT INTO collections (collection_name, sort_order, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?3)",
-            params![collection_name.trim(), next, now],
+            "INSERT INTO collections (collection_name, sort_order, created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?3, ?4)",
+            params![collection_name.trim(), next, now, actor],
         )?;
         Ok(Collection {
             id: self.connection.last_insert_rowid(),
             collection_name: collection_name.trim().to_owned(),
             sort_order: next,
             created_at: now,
-            created_by: String::new(),
+            created_by: actor.to_owned(),
             updated_at: now,
-            updated_by: String::new(),
+            updated_by: actor.to_owned(),
             deleted_at: None,
             remark: String::new(),
         })
@@ -186,8 +189,8 @@ impl Store {
     /// 数据库错误。
     pub fn rename_collection(&self, id: Id, collection_name: &str) -> Result<()> {
         self.connection.execute(
-            "UPDATE collections SET collection_name = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, collection_name.trim(), now_ms()],
+            "UPDATE collections SET collection_name = ?2, updated_at = ?3, updated_by = ?4 WHERE id = ?1",
+            params![id, collection_name.trim(), now_ms(), wink_core::Actor::User.label()],
         )?;
         Ok(())
     }

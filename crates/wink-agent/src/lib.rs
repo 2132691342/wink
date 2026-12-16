@@ -10,6 +10,7 @@ pub mod prompt;
 pub mod runner;
 pub mod skills;
 pub mod tools;
+pub mod workflow;
 
 pub use permission::{ApprovalDecision, ApprovalRequest, Responder};
 pub use runner::{RunEvent, Stop, TurnConfig, TurnOutput, run_turn};
