@@ -73,14 +73,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 
 /// 读取全书大纲与节拍。
 pub(crate) fn outline_get(ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    let outline = ctx.work.outline()?;
-    let beats = ctx.work.beats()?;
+    let outline = ctx.work_db.outline()?;
+    let beats = ctx.work_db.beats()?;
     Ok(json!({ "outline": outline, "beats": beats }))
 }
 
 /// 保存全书大纲。
 pub(crate) fn outline_set(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    let mut outline = ctx.work.outline()?;
+    let mut outline = ctx.work_db.outline()?;
     let mut changed = Vec::new();
     for arg_key in [
         "outline_premise",
@@ -105,7 +105,7 @@ pub(crate) fn outline_set(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Val
     if changed.is_empty() {
         return Err(ToolError::Invalid("没有要修改的字段".to_owned()));
     }
-    ctx.work.save_outline(&outline)?;
+    ctx.work_db.save_outline(&outline)?;
     Ok(json!({ "changed": changed }))
 }
 
@@ -114,12 +114,12 @@ pub(crate) fn beat_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Val
     let beat_timepoint = str_arg(args, "beat_timepoint")?;
     let mut beat: Beat = match opt_id(args, "beat_id") {
         Some(beat_id) => ctx
-            .work
+            .work_db
             .beats()?
             .into_iter()
             .find(|beat| beat.id == beat_id)
             .ok_or_else(|| ToolError::NotFound(format!("节拍 {beat_id}")))?,
-        None => ctx.work.create_beat(beat_timepoint, "")?,
+        None => ctx.work_db.create_beat(beat_timepoint, "")?,
     };
     beat.beat_timepoint = beat_timepoint.trim().to_owned();
     if let Some(value) = opt_id(args, "chapter_id") {
@@ -140,6 +140,6 @@ pub(crate) fn beat_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Val
     if let Some(value) = opt_i64(args, "sort_order") {
         beat.sort_order = value;
     }
-    ctx.work.update_beat(&beat)?;
+    ctx.work_db.update_beat(&beat)?;
     Ok(json!({ "beat_id": beat.id, "beat_timepoint": beat.beat_timepoint }))
 }

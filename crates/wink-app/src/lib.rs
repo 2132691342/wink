@@ -630,9 +630,9 @@ impl Wink {
             ui.open_dialog("approval");
         }
         ui.dialog("approval").title("AI 请求执行操作").children(|ui| {
-            ui.text(format!("{}：{}", request.effect.label(), request.approval_summary));
+            ui.text(format!("{}：{}", request.tool_effect.label(), request.approval_summary));
             ui.text(format!("工具 {}", request.tool_name)).muted().text_sm();
-            let arguments = serde_json::to_string_pretty(&request.arguments).unwrap_or_default();
+            let arguments = serde_json::to_string_pretty(&request.tool_arguments).unwrap_or_default();
             ui.scroll()
                 .w_fill()
                 .max_h(220)

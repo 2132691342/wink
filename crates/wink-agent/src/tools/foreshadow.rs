@@ -56,7 +56,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 
 /// 伏笔列表。
 pub(crate) fn foreshadow_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    let all = ctx.work.foreshadowings()?;
+    let all = ctx.work_db.foreshadowings()?;
     let foreshadow_status = args.get("foreshadow_status").and_then(Value::as_str);
     let items: Vec<&Foreshadowing> = all
         .iter()
@@ -78,10 +78,10 @@ pub(crate) fn foreshadow_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResu
     let foreshadow_title = str_arg(args, "foreshadow_title")?;
     let mut item = match opt_id(args, "foreshadow_id") {
         Some(foreshadow_id) => ctx
-            .work
+            .work_db
             .foreshadowing(foreshadow_id)?
             .ok_or_else(|| ToolError::NotFound(format!("伏笔 {foreshadow_id}")))?,
-        None => ctx.work.create_foreshadowing(foreshadow_title, "")?,
+        None => ctx.work_db.create_foreshadowing(foreshadow_title, "")?,
     };
     item.foreshadow_title = foreshadow_title.trim().to_owned();
     if let Some(value) = opt_str(args, "foreshadow_setup") {
@@ -108,7 +108,7 @@ pub(crate) fn foreshadow_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResu
     if let Some(value) = opt_str(args, "remark") {
         item.remark = value.to_owned();
     }
-    ctx.work.update_foreshadowing(&item)?;
+    ctx.work_db.update_foreshadowing(&item)?;
     Ok(
         json!({ "foreshadow_id": item.id, "foreshadow_title": item.foreshadow_title, "foreshadow_status": item.foreshadow_status }),
     )
@@ -118,9 +118,9 @@ pub(crate) fn foreshadow_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResu
 pub(crate) fn foreshadow_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let foreshadow_id = id_arg(args, "foreshadow_id")?;
     let item = ctx
-        .work
+        .work_db
         .foreshadowing(foreshadow_id)?
         .ok_or_else(|| ToolError::NotFound(format!("伏笔 {foreshadow_id}")))?;
-    ctx.work.delete_foreshadowing(foreshadow_id)?;
+    ctx.work_db.delete_foreshadowing(foreshadow_id)?;
     Ok(json!({ "deleted_foreshadow_id": foreshadow_id, "foreshadow_title": item.foreshadow_title }))
 }

@@ -35,10 +35,10 @@ pub(super) fn dream(store: &Store, model_id: Id, cancel: &AtomicBool) -> JobResu
     for work in store.works()? {
         let db = store.open_work(work.id)?;
         let report = wink_agent::memory::dream(&db, &gateway, &model.model_name, cancel)?;
-        total.0 += report.added;
-        total.1 += report.merged;
-        total.2 += report.updated;
-        total.3 += report.removed;
+        total.0 += report.memory_added;
+        total.1 += report.memory_merged;
+        total.2 += report.memory_updated;
+        total.3 += report.memory_removed;
     }
     deliver(JobResult::Dreamed {
         added: total.0,

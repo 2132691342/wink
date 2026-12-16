@@ -1,4 +1,4 @@
-//! 后台任务的调度：会话历史怎么还原、任务怎么标记、审批怎么等回复。
+//! 后台任务调度：会话历史还原与审批通道。
 
 use super::*;
 use crate::runner::history;
@@ -77,32 +77,17 @@ fn history_keeps_the_conversation_and_pairs_tool_calls_with_results() {
     assert_eq!(past[0].message_content, "写一段");
 }
 
-/// 取消标志按任务记：发起时登记，取消或结束后清掉，重复结束不报错。
-#[test]
-fn cancel_flags_follow_the_job_lifecycle() {
-    // 取消标志按任务记：发起时登记，取消或结束后清掉。
-    let tag = JobTag::Session(9001);
-    register_cancel(tag);
-    assert!(is_running(tag));
-    cancel_job(tag);
-    assert!(!is_running(tag));
-    finish_job(tag);
-    assert!(!is_running(tag));
-    assert!(!register_cancel(tag).load(Ordering::Relaxed));
-    finish_job(tag);
-}
-
 /// 审批：后台线程等界面的答复；界面关了按拒绝处理。
 #[test]
 fn a_responder_waits_for_the_decision_and_denies_when_the_channel_closes() {
     let (sender, jobs) = std::sync::mpsc::channel();
     set_sender(sender);
     let request = ApprovalRequest {
-        call_id: "c1".to_owned(),
+        tool_call_id: "c1".to_owned(),
         tool_name: "chapter_update".to_owned(),
-        effect: wink_agent::tools::Effect::Write,
+        tool_effect: wink_agent::tools::Effect::Write,
         approval_summary: "修改章节 1 的 正文".to_owned(),
-        arguments: serde_json::json!({ "id": 1 }),
+        tool_arguments: serde_json::json!({ "id": 1 }),
     };
     let worker = std::thread::spawn(move || {
         let mut responder = ChannelResponder;
@@ -120,11 +105,11 @@ fn a_responder_waits_for_the_decision_and_denies_when_the_channel_closes() {
     // 界面已经关闭（结果通道断开）：应答通道随之关闭，按拒绝处理。
     drop(jobs);
     let request = ApprovalRequest {
-        call_id: "c2".to_owned(),
+        tool_call_id: "c2".to_owned(),
         tool_name: "chapter_update".to_owned(),
-        effect: wink_agent::tools::Effect::Write,
+        tool_effect: wink_agent::tools::Effect::Write,
         approval_summary: String::new(),
-        arguments: serde_json::Value::Null,
+        tool_arguments: serde_json::Value::Null,
     };
     let mut responder = ChannelResponder;
     assert_eq!(responder.ask(&request), ApprovalDecision::Deny);

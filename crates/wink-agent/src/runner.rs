@@ -156,7 +156,7 @@ pub fn run_turn(
         defs.extend(tools::skill_tools(&db.skills()?));
     }
     let defs = crate::prompt::filter_tools(defs, &config.tool_allowlist);
-    let specs: Vec<ToolSpec> = defs.iter().map(|def| def.spec.clone()).collect();
+    let specs: Vec<ToolSpec> = defs.iter().map(|def| def.tool_spec.clone()).collect();
     let rules = store.tool_permissions()?;
 
     let mut messages: Vec<ChatMessage> = history.to_vec();
@@ -232,8 +232,8 @@ pub fn run_turn(
             continue;
         };
         let ctx = ToolContext {
-            store,
-            work: db,
+            global_store: store,
+            work_db: db,
             session_id,
             allow_web: config.allow_web,
         };
@@ -296,16 +296,16 @@ fn run_one_call(
     let mut decision = permission::resolve(rules, def, work_id, session_id);
     if decision == wink_core::ai::Permission::Ask {
         let request = ApprovalRequest {
-            call_id: call.tool_call_id.clone(),
+            tool_call_id: call.tool_call_id.clone(),
             tool_name: call.tool_name.clone(),
-            effect: def.effect,
+            tool_effect: def.tool_effect,
             approval_summary: def.describe(&args),
-            arguments: args.clone(),
+            tool_arguments: args.clone(),
         };
         events(RunEvent::Approval(request.clone()));
         let answer = responder.ask(&request);
         if answer.allowed() {
-            permission::remember(ctx.store, answer, &call.tool_name, work_id, session_id)?;
+            permission::remember(ctx.global_store, answer, &call.tool_name, work_id, session_id)?;
             decision = wink_core::ai::Permission::Allow;
         } else {
             decision = wink_core::ai::Permission::Deny;

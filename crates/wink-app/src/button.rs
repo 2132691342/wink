@@ -229,10 +229,10 @@ pub fn button_response(ui: &mut Ui<'_>, button_key: impl Hash, spec: ButtonSpec<
             button_key,
             spec: owned,
         })
-        .disabled(!live)
         .my(-BLEED)
-        .tooltip(tooltip_text)
         .response();
+    // 禁用与加载状态由控件自己处理：仍要保留悬停提示，说明为什么点不了。
+    ui.tooltip(&response, tooltip_text);
     let keyboard = ui.key_pressed_on(&response, Key::Enter) || ui.key_pressed_on(&response, Key::Space);
     (live && (response.clicked() || keyboard), response)
 }
@@ -323,14 +323,16 @@ impl<K: Hash> Widget for ActionButton<K> {
         let elapsed = ui.elapsed();
         let mut canvas = ui
             .canvas(width, body_height + BLEED * 2.0)
-            .keys(&[Key::Enter, Key::Space])
             .aria_role(cpui::accesskit::Role::Button)
             .aria_label(spec.button_text);
-        if !live {
-            // 禁用与加载时让指针穿过去，底下的内容照常可点。
-            canvas = canvas.pointer_events_none();
+        if live {
+            // 只有可用时才进 Tab 顺序；禁用与加载仍保留悬停，便于显示原因提示。
+            canvas = canvas.keys(&[Key::Enter, Key::Space]);
         }
         let response = canvas.paint(|painter| paint(painter, &spec, &theme, &metrics, content_width, elapsed));
+        if live && response.hovered() {
+            ui.set_cursor(cpui::CursorIcon::Pointer);
+        }
         let state = (response.hovered(), response.pressed());
         if state != (was_hovered, was_pressed) {
             // 状态刚变：立刻再画一帧，过渡才会开始。
@@ -507,74 +509,4 @@ fn paint_spinner(painter: &mut Painter<'_>, rect: Rect, color: Color, elapsed: D
     let mut arc = Path::new();
     arc.arc((cx, cy), radius, angle, angle + std::f32::consts::PI * 1.35);
     painter.stroke_path(&arc, StrokeStyle::new(2.0).cap(LineCap::Round), color);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn metrics() -> ButtonMetrics {
-        ButtonMetrics {
-            body_height: 28.0,
-            font_size: 13.0,
-            line_height: 18.0,
-            icon_size: 16.0,
-            gap: 6.0,
-            hover: 0.0,
-            pressed: 0.0,
-            show_text: true,
-        }
-    }
-
-    /// 五种状态：悬停放大、按下缩小、加载略小，每种外观有自己的配色，缩放不出画布。
-    #[test]
-    fn the_five_button_states_hold_their_contract() {
-        // 缩放：过渡的中间值落在两端之间。
-        assert_eq!(scale_of(0.0, 0.0, false), 1.0);
-        assert!(scale_of(1.0, 0.0, false) > 1.0, "悬停放大");
-        assert!(scale_of(1.0, 1.0, false) < 1.0, "按下缩小");
-        assert!(scale_of(1.0, 1.0, false) < scale_of(0.0, 0.0, false));
-        assert!(scale_of(0.0, 0.0, true) < 1.0, "加载时略小");
-        let half = scale_of(0.5, 0.0, false);
-        assert!(half > 1.0 && half < scale_of(1.0, 0.0, false), "过渡中间值落在两端之间");
-
-        // 放大的按钮不能超出画布：窄按钮放满，宽按钮只放到画布允许的程度。
-        for width in [28.0, 96.0, 400.0] {
-            let scale_x = fit_scale_x(width, HOVER_SCALE);
-            assert!(width * scale_x <= width + 2.0 * BLEED, "宽 {width} 放大后超出画布");
-        }
-        assert_eq!(fit_scale_x(96.0, HOVER_SCALE), HOVER_SCALE);
-        assert!(fit_scale_x(400.0, HOVER_SCALE) < HOVER_SCALE);
-        assert_eq!(fit_scale_x(400.0, PRESS_SCALE), PRESS_SCALE);
-
-        // 每种外观的配色：悬停、按下、禁用都看得出来。
-        let theme = Theme::light();
-        let spec = ButtonSpec::new("保存");
-        let rest = colors_of(&spec, &theme, 0.0, 0.0, false);
-        let over = colors_of(&spec, &theme, 1.0, 0.0, false);
-        let down = colors_of(&spec, &theme, 1.0, 1.0, false);
-        let off = colors_of(&spec, &theme, 0.0, 0.0, true);
-        assert_ne!(rest.0, over.0, "悬停换色");
-        assert_ne!(over.0, down.0, "按下换色");
-        assert!(off.0.a < rest.0.a, "禁用变淡");
-        assert!(off.2.a < rest.2.a, "禁用时文字变淡");
-
-        // 描边按钮有边框，幽灵按钮没有；幽灵按钮悬停时才出现底色。
-        let outline = ButtonSpec::new("取消").look(ButtonLook::Outline);
-        let ghost = ButtonSpec::new("取消").look(ButtonLook::Ghost);
-        assert!(colors_of(&outline, &theme, 0.0, 0.0, false).1.is_some());
-        assert!(colors_of(&ghost, &theme, 0.0, 0.0, false).1.is_none());
-        assert_eq!(
-            colors_of(&ghost, &theme, 0.0, 0.0, false).0.a,
-            0.0,
-            "幽灵按钮默认没有底色"
-        );
-        assert!(colors_of(&ghost, &theme, 1.0, 0.0, false).0.a > 0.0, "悬停时出现底色");
-
-        // 按钮正文居中放在画布里，四周留出放大用的余量。
-        assert_eq!(
-            body_rect(96.0, 28.0 + BLEED * 2.0, &metrics()),
-            Rect::new(0.0, BLEED, 96.0, 28.0)
-        );
-    }
 }

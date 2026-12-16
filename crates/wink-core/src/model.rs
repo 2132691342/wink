@@ -749,7 +749,7 @@ pub enum TaskStatus {
     Todo,
     /// 进行中。
     Doing,
-    /// 已关闭。
+    /// 已完成。
     Done,
 }
 
@@ -762,7 +762,7 @@ impl TaskStatus {
         match self {
             TaskStatus::Todo => "待办",
             TaskStatus::Doing => "进行中",
-            TaskStatus::Done => "已关闭",
+            TaskStatus::Done => "已完成",
         }
     }
 
@@ -771,7 +771,7 @@ impl TaskStatus {
         match text {
             "待办" => Some(TaskStatus::Todo),
             "进行中" => Some(TaskStatus::Doing),
-            "已关闭" => Some(TaskStatus::Done),
+            "已完成" | "已关闭" => Some(TaskStatus::Done),
             _ => None,
         }
     }

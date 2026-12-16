@@ -70,12 +70,12 @@ fn relation_view(relation: &Relation, ctx: &ToolContext<'_>) -> Value {
         "source": {
             "entity_kind": relation.source_ref.entity_kind,
             "entity_id": relation.source_ref.entity_id,
-            "entity_name": ctx.work.entity_name(relation.source_ref).ok().flatten(),
+            "entity_name": ctx.work_db.entity_name(relation.source_ref).ok().flatten(),
         },
         "target": {
             "entity_kind": relation.target_ref.entity_kind,
             "entity_id": relation.target_ref.entity_id,
-            "entity_name": ctx.work.entity_name(relation.target_ref).ok().flatten(),
+            "entity_name": ctx.work_db.entity_name(relation.target_ref).ok().flatten(),
         },
         "relation_name": relation.relation_name,
         "relation_proof": relation.relation_proof,
@@ -93,14 +93,14 @@ pub(crate) fn relation_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<V
         opt_id(args, "entity_id"),
     ) {
         (Some(_), Some(entity_id)) => ctx
-            .work
+            .work_db
             .relations_of(EntityRef::new(entity_kind(args, "entity_kind")?, entity_id))?,
         (Some(_), None) => {
             return Err(ToolError::Invalid(
                 "按实体筛选时需要同时给出 entity_kind 和 entity_id".to_owned(),
             ));
         }
-        _ => ctx.work.relations(active_only)?,
+        _ => ctx.work_db.relations(active_only)?,
     };
     Ok(json!({ "relations": relations.iter().map(|relation| relation_view(relation, ctx)).collect::<Vec<_>>() }))
 }
@@ -111,7 +111,7 @@ pub(crate) fn relation_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     let target = EntityRef::new(entity_kind(args, "target_kind")?, id_arg(args, "target_id")?);
     let relation_name = str_arg(args, "relation_name")?;
     for reference in [source, target] {
-        if ctx.work.entity_name(reference)?.is_none() {
+        if ctx.work_db.entity_name(reference)?.is_none() {
             return Err(ToolError::NotFound(format!(
                 "{} {}",
                 reference.entity_kind.key(),
@@ -121,10 +121,10 @@ pub(crate) fn relation_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     }
     let mut relation = match opt_id(args, "relation_id") {
         Some(relation_id) => ctx
-            .work
+            .work_db
             .relation(relation_id)?
             .ok_or_else(|| ToolError::NotFound(format!("关系 {relation_id}")))?,
-        None => ctx.work.create_relation(source, target, relation_name)?,
+        None => ctx.work_db.create_relation(source, target, relation_name)?,
     };
     relation.source_ref = source;
     relation.target_ref = target;
@@ -144,16 +144,16 @@ pub(crate) fn relation_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     if let Some(value) = opt_str(args, "change_reason") {
         relation.change_reason = value.to_owned();
     }
-    ctx.work.update_relation(&relation)?;
+    ctx.work_db.update_relation(&relation)?;
     Ok(json!({ "relation_id": relation.id, "relation_name": relation.relation_name }))
 }
 
 /// 删除一条关系。
 pub(crate) fn relation_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let relation_id = id_arg(args, "relation_id")?;
-    ctx.work
+    ctx.work_db
         .relation(relation_id)?
         .ok_or_else(|| ToolError::NotFound(format!("关系 {relation_id}")))?;
-    ctx.work.delete_relation(relation_id)?;
+    ctx.work_db.delete_relation(relation_id)?;
     Ok(json!({ "deleted_relation_id": relation_id }))
 }

@@ -232,11 +232,11 @@ fn safe_name(path: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitLocation {
     /// 站点：`github` / `gitlab` / `gitee` / `gitcode`。
-    pub host: GitHost,
+    pub git_host: GitHost,
     /// 仓库所有者与名字，如 `owner/name`。
-    pub repo: String,
+    pub git_repo: String,
     /// 分支或标签。
-    pub reference: String,
+    pub git_reference: String,
 }
 
 impl GitLocation {
@@ -270,9 +270,9 @@ impl GitLocation {
             reference = branch.to_owned();
         }
         Ok(GitLocation {
-            host,
-            repo: format!("{owner}/{repo_name}"),
-            reference,
+            git_host: host,
+            git_repo: format!("{owner}/{repo_name}"),
+            git_reference: reference,
         })
     }
 
@@ -304,33 +304,33 @@ impl GitLocation {
         if dir.is_empty() {
             return Ok(Vec::new());
         }
-        let (url, tree) = match self.host {
+        let (url, tree) = match self.git_host {
             GitHost::GitHub => (
                 format!(
                     "https://api.github.com/repos/{}/contents/{dir}?ref={}",
-                    self.repo, self.reference
+                    self.git_repo, self.git_reference
                 ),
                 false,
             ),
             GitHost::GitLab => (
                 format!(
                     "https://gitlab.com/api/v4/projects/{}/repository/tree?path={dir}&ref={}&per_page=100",
-                    encode(&self.repo),
-                    self.reference
+                    encode(&self.git_repo),
+                    self.git_reference
                 ),
                 true,
             ),
             GitHost::Gitee => (
                 format!(
                     "https://gitee.com/api/v5/repos/{}/contents/{dir}?ref={}",
-                    self.repo, self.reference
+                    self.git_repo, self.git_reference
                 ),
                 false,
             ),
             GitHost::GitCode => (
                 format!(
                     "https://api.gitcode.com/api/v5/repos/{}/contents/{dir}?ref={}",
-                    self.repo, self.reference
+                    self.git_repo, self.git_reference
                 ),
                 false,
             ),
@@ -373,16 +373,22 @@ impl GitLocation {
     /// 文件的原始内容地址。
     pub fn raw_url(&self, path: &str) -> String {
         let path = path.trim_start_matches('/');
-        match self.host {
+        match self.git_host {
             GitHost::GitHub => format!(
                 "https://raw.githubusercontent.com/{}/{}/{path}",
-                self.repo, self.reference
+                self.git_repo, self.git_reference
             ),
             GitHost::GitLab => {
-                format!("https://gitlab.com/{}/-/raw/{}/{path}", self.repo, self.reference)
+                format!(
+                    "https://gitlab.com/{}/-/raw/{}/{path}",
+                    self.git_repo, self.git_reference
+                )
             }
-            GitHost::Gitee => format!("https://gitee.com/{}/raw/{}/{path}", self.repo, self.reference),
-            GitHost::GitCode => format!("https://raw.gitcode.com/{}/{}/{path}", self.repo, self.reference),
+            GitHost::Gitee => format!("https://gitee.com/{}/raw/{}/{path}", self.git_repo, self.git_reference),
+            GitHost::GitCode => format!(
+                "https://raw.gitcode.com/{}/{}/{path}",
+                self.git_repo, self.git_reference
+            ),
         }
     }
 }

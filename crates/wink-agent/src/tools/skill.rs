@@ -47,14 +47,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 
 /// 按调用名找技能。
 fn skill_by_call_name(call_name: &str, ctx: &ToolContext<'_>) -> ToolResult<Skill> {
-    ctx.work
+    ctx.work_db
         .skill_by_call_name(call_name)?
         .ok_or_else(|| ToolError::NotFound(format!("技能 {call_name}")))
 }
 
 /// 技能列表。
 pub(crate) fn skill_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    let skills = ctx.work.skills()?;
+    let skills = ctx.work_db.skills()?;
     Ok(json!({
         "skills": skills.iter().filter(|skill| skill.is_enabled && !skill.is_revoked).map(|skill| json!({
             "call_name": skill.call_name,
@@ -100,7 +100,7 @@ pub(crate) fn skill_reference_get(args: &Value, ctx: &ToolContext<'_>) -> ToolRe
     let reference_path = str_arg(args, "reference_path")?;
     let skill = skill_by_call_name(call_name, ctx)?;
     let reference = ctx
-        .work
+        .work_db
         .reference(skill.id, reference_path)?
         .ok_or_else(|| ToolError::NotFound(format!("技能 {call_name} 的附件 {reference_path}")))?;
     Ok(json!({

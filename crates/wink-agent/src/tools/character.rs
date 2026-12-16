@@ -80,7 +80,7 @@ fn character_summary(character: &Character) -> Value {
 
 /// 人物列表。
 pub(crate) fn character_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    let characters = ctx.work.characters()?;
+    let characters = ctx.work_db.characters()?;
     Ok(json!({ "characters": characters.iter().map(character_summary).collect::<Vec<_>>() }))
 }
 
@@ -88,7 +88,7 @@ pub(crate) fn character_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
 pub(crate) fn character_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let character_id = id_arg(args, "character_id")?;
     let character = ctx
-        .work
+        .work_db
         .character(character_id)?
         .ok_or_else(|| ToolError::NotFound(format!("人物 {character_id}")))?;
     Ok(serde_json::to_value(&character).map_err(wink_core::Error::from)?)
@@ -99,16 +99,16 @@ pub(crate) fn character_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResul
     let character_name = str_arg(args, "character_name")?;
     let mut character = match opt_id(args, "character_id") {
         Some(character_id) => ctx
-            .work
+            .work_db
             .character(character_id)?
             .ok_or_else(|| ToolError::NotFound(format!("人物 {character_id}")))?,
-        None => ctx.work.create_character(character_name)?,
+        None => ctx.work_db.create_character(character_name)?,
     };
     character.character_name = character_name.trim().to_owned();
     if let Some(character_fields) = args.get("character_fields").filter(|fields| fields.is_object()) {
         apply_character_fields(&mut character, character_fields)?;
     }
-    ctx.work.update_character(&character)?;
+    ctx.work_db.update_character(&character)?;
     Ok(json!({ "character_id": character.id, "character_name": character.character_name }))
 }
 
@@ -158,9 +158,9 @@ fn apply_character_fields(character: &mut Character, character_fields: &Value) -
 pub(crate) fn character_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let character_id = id_arg(args, "character_id")?;
     let character = ctx
-        .work
+        .work_db
         .character(character_id)?
         .ok_or_else(|| ToolError::NotFound(format!("人物 {character_id}")))?;
-    ctx.work.delete_character(character_id)?;
+    ctx.work_db.delete_character(character_id)?;
     Ok(json!({ "deleted_character_id": character_id, "character_name": character.character_name }))
 }

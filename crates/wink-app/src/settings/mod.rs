@@ -174,8 +174,12 @@ impl Settings {
         Ok(settings)
     }
 
-    /// 空的设置（存储打不开时使用）。
+    /// 空的设置（存储打不开时使用）；表单默认带出第一个预设，打开就能添加。
     pub fn empty() -> Settings {
+        let (provider_name, provider_protocol, provider_url) = PRESETS.first().map_or(
+            (String::new(), Protocol::OpenAi, String::new()),
+            |(name, protocol, url)| ((*name).to_owned(), *protocol, (*url).to_owned()),
+        );
         Settings {
             settings_section: Section::Providers,
             providers: Vec::new(),
@@ -183,9 +187,9 @@ impl Settings {
             slots: Vec::new(),
             agents: Vec::new(),
             permissions: Vec::new(),
-            provider_name: String::new(),
-            provider_protocol: Protocol::OpenAi,
-            provider_url: String::new(),
+            provider_name,
+            provider_protocol,
+            provider_url,
             provider_key: String::new(),
             manual_model: String::new(),
             fetching: None,

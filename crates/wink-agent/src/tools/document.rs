@@ -57,7 +57,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 
 /// 文档列表。
 pub(crate) fn document_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    let documents = ctx.work.documents()?;
+    let documents = ctx.work_db.documents()?;
     Ok(json!({
         "documents": documents.iter().map(|document| json!({
             "document_id": document.id,
@@ -73,7 +73,7 @@ pub(crate) fn document_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
 pub(crate) fn document_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let document_id = id_arg(args, "document_id")?;
     let document = ctx
-        .work
+        .work_db
         .documents()?
         .into_iter()
         .find(|document| document.id == document_id)
@@ -86,12 +86,12 @@ pub(crate) fn document_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     let document_title = str_arg(args, "document_title")?;
     let mut document = match opt_id(args, "document_id") {
         Some(document_id) => ctx
-            .work
+            .work_db
             .documents()?
             .into_iter()
             .find(|document| document.id == document_id)
             .ok_or_else(|| ToolError::NotFound(format!("文档 {document_id}")))?,
-        None => ctx.work.create_document(
+        None => ctx.work_db.create_document(
             opt_id(args, "parent_id"),
             opt_bool(args, "is_folder").unwrap_or(false),
             document_title,
@@ -101,7 +101,7 @@ pub(crate) fn document_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     if let Some(value) = opt_str(args, "document_content") {
         document.document_content = value.to_owned();
     }
-    ctx.work.update_document(&document)?;
+    ctx.work_db.update_document(&document)?;
     Ok(json!({ "document_id": document.id, "document_title": document.document_title }))
 }
 
@@ -109,11 +109,11 @@ pub(crate) fn document_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
 pub(crate) fn document_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let document_id = id_arg(args, "document_id")?;
     let document = ctx
-        .work
+        .work_db
         .documents()?
         .into_iter()
         .find(|document| document.id == document_id)
         .ok_or_else(|| ToolError::NotFound(format!("文档 {document_id}")))?;
-    ctx.work.delete_document(document_id)?;
+    ctx.work_db.delete_document(document_id)?;
     Ok(json!({ "deleted_document_id": document_id, "document_title": document.document_title }))
 }

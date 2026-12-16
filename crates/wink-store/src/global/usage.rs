@@ -11,11 +11,11 @@ use crate::{Result, enum_text};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsageSummary {
     /// 请求数。
-    pub requests: i64,
+    pub usage_requests: i64,
     /// 总用量。
-    pub total: Usage,
+    pub usage_total: Usage,
     /// 按功能分组的（功能、请求数、用量）。
-    pub by_feature: Vec<(Feature, i64, Usage)>,
+    pub usage_by_feature: Vec<(Feature, i64, Usage)>,
 }
 
 impl Store {
@@ -71,10 +71,10 @@ impl Store {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut summary = UsageSummary::default();
         for (feature_text, requests, usage) in rows {
-            summary.requests += requests;
-            summary.total.add(&usage);
+            summary.usage_requests += requests;
+            summary.usage_total.add(&usage);
             if let Some(usage_feature) = Feature::ALL.into_iter().find(|item| enum_text(item) == feature_text) {
-                summary.by_feature.push((usage_feature, requests, usage));
+                summary.usage_by_feature.push((usage_feature, requests, usage));
             }
         }
         Ok(summary)

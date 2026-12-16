@@ -68,8 +68,8 @@ run_turn(store, work, session_id, model, provider_id, model_id, config,
 
 ```rust
 ToolDef {
-    spec: ToolSpec,                       // 给模型看的名字、说明、参数 schema
-    effect: Effect,                       // 只读 / 写入 / 删除——决定默认权限
+    tool_spec: ToolSpec,                  // 给模型看的名字、说明、参数 schema
+    tool_effect: Effect,                  // 只读 / 写入 / 删除——决定默认权限
     tool_summary: fn(&Value) -> String,   // 给人看的审批摘要
 }
 ```
@@ -429,7 +429,8 @@ frontmatter 里 `name` 必填，可带 `when_to_use`、`description`、`call_nam
 `run` 接收 `cancel: &AtomicBool` 与 `events` 回调。每一步通过 `WorkflowEvent::Progress`
 报告 `(done, total, step_text)`，`total` 在开始时就算好：有章纲节点加 1，每个计划章节加 1，
 每个审核节点乘以计划章数。取消标志在每个模型调用前与每个章节循环里检查，置位即返回
-`WorkflowRunStatus::Cancelled`；模型失败或解析失败返回错误并把运行记录标为 `Failed`。
+`WorkflowRunStatus::Cancelled`（取消发生在模型调用途中时也记为 `Cancelled`，已写出的章节保留）；
+模型失败或解析失败返回错误并把运行记录标为 `Failed`。
 
 ### 用量与审计
 

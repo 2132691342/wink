@@ -93,9 +93,9 @@ pub type ToolResult<T, E = ToolError> = std::result::Result<T, E>;
 /// 执行工具所需的上下文：全局库、作品库、当前会话。
 pub struct ToolContext<'a> {
     /// 全局库。
-    pub store: &'a Store,
+    pub global_store: &'a Store,
     /// 作品库。
-    pub work: &'a WorkDb,
+    pub work_db: &'a WorkDb,
     /// 当前会话（记忆的来源）。
     pub session_id: Option<Id>,
     /// 是否允许抓取网页。
@@ -106,9 +106,9 @@ pub struct ToolContext<'a> {
 #[derive(Debug, Clone)]
 pub struct ToolDef {
     /// 名字、说明与参数 Schema。
-    pub spec: wink_core::chat::ToolSpec,
+    pub tool_spec: wink_core::chat::ToolSpec,
     /// 效果级别。
-    pub effect: Effect,
+    pub tool_effect: Effect,
     /// 审批卡片上的一句话：这次调用即将做什么。
     pub tool_summary: fn(&Value) -> String,
 }
@@ -116,7 +116,7 @@ pub struct ToolDef {
 impl ToolDef {
     /// 工具名。
     pub fn tool_name(&self) -> &str {
-        &self.spec.tool_name
+        &self.tool_spec.tool_name
     }
 
     /// 这次调用的摘要。
@@ -135,8 +135,8 @@ pub(crate) fn tool(
     tool_summary: fn(&Value) -> String,
 ) -> ToolDef {
     ToolDef {
-        spec: wink_core::chat::ToolSpec::object(tool_name, tool_description, required, properties),
-        effect,
+        tool_spec: wink_core::chat::ToolSpec::object(tool_name, tool_description, required, properties),
+        tool_effect: effect,
         tool_summary,
     }
 }
@@ -182,12 +182,12 @@ pub fn skill_tools(skills: &[Skill]) -> Vec<ToolDef> {
                 }
             );
             ToolDef {
-                spec: wink_core::chat::ToolSpec {
+                tool_spec: wink_core::chat::ToolSpec {
                     tool_name,
                     tool_description,
                     tool_parameters: json!({ "type": "object", "properties": {}, "required": [], "additionalProperties": false }),
                 },
-                effect: Effect::Read,
+                tool_effect: Effect::Read,
                 tool_summary: |_| "加载技能".to_owned(),
             }
         })

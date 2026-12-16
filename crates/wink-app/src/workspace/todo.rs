@@ -189,7 +189,7 @@ fn todo_row(workspace: &mut Workspace, task: &Task, ui: &mut Ui<'_>) {
     }
 }
 
-/// 往前推一步的动作名与目标状态：待办 → 开始，进行中 → 完成，已关闭没有下一步。
+/// 往前推一步的动作名与目标状态：待办 → 开始，进行中 → 完成，已完成没有下一步。
 fn next_step(status: TaskStatus) -> Option<(&'static str, TaskStatus)> {
     match status {
         TaskStatus::Todo => Some(("开始", TaskStatus::Doing)),
@@ -198,7 +198,7 @@ fn next_step(status: TaskStatus) -> Option<(&'static str, TaskStatus)> {
     }
 }
 
-/// 往后退一步的动作名与目标状态：进行中可以退回，已关闭可以重开。
+/// 往后退一步的动作名与目标状态：进行中可以退回，已完成可以重开。
 fn step_back(status: TaskStatus) -> Option<(&'static str, TaskStatus)> {
     match status {
         TaskStatus::Todo => None,

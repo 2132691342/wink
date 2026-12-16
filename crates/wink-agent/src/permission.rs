@@ -14,7 +14,7 @@ const NETWORK_TOOLS: &[&str] = &["web_fetch"];
 
 /// 没有规则时的默认权限。
 pub fn default_permission(def: &ToolDef) -> Permission {
-    match def.effect {
+    match def.tool_effect {
         Effect::Read if !NETWORK_TOOLS.contains(&def.tool_name()) => Permission::Allow,
         _ => Permission::Ask,
     }
@@ -90,15 +90,15 @@ pub fn resolve(rules: &[ToolPermission], def: &ToolDef, work_id: Option<Id>, ses
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovalRequest {
     /// 工具调用标识。
-    pub call_id: String,
+    pub tool_call_id: String,
     /// 工具名。
     pub tool_name: String,
     /// 效果级别。
-    pub effect: Effect,
+    pub tool_effect: Effect,
     /// 一句话：这次调用即将做什么。
     pub approval_summary: String,
     /// 完整参数（JSON）。
-    pub arguments: serde_json::Value,
+    pub tool_arguments: serde_json::Value,
 }
 
 /// 审批的决定。

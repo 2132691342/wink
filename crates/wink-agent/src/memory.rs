@@ -65,13 +65,13 @@ pub enum DreamOp {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DreamReport {
     /// 新增条数。
-    pub added: usize,
+    pub memory_added: usize,
     /// 合并后消失的条数。
-    pub merged: usize,
+    pub memory_merged: usize,
     /// 修改条数。
-    pub updated: usize,
+    pub memory_updated: usize,
     /// 移除条数。
-    pub removed: usize,
+    pub memory_removed: usize,
 }
 
 /// 提取记忆的系统提示。
@@ -177,7 +177,7 @@ pub fn dream(db: &WorkDb, model: &dyn ChatModel, model_name: &str, cancel: &Atom
                     )?
                     .is_some()
                 {
-                    report.added += 1;
+                    report.memory_added += 1;
                 }
             }
             DreamOp::Merge { memory_ids, new_memory } => {
@@ -190,7 +190,7 @@ pub fn dream(db: &WorkDb, model: &dyn ChatModel, model_name: &str, cancel: &Atom
                     &new_memory.memory_content,
                     None,
                 )?;
-                report.merged += memory_ids.len();
+                report.memory_merged += memory_ids.len();
             }
             DreamOp::Update { memory_id, new_memory } => {
                 db.update_memory(&Memory {
@@ -208,11 +208,11 @@ pub fn dream(db: &WorkDb, model: &dyn ChatModel, model_name: &str, cancel: &Atom
                     deleted_at: None,
                     remark: String::new(),
                 })?;
-                report.updated += 1;
+                report.memory_updated += 1;
             }
             DreamOp::Remove { memory_id } => {
                 db.delete_memory(memory_id)?;
-                report.removed += 1;
+                report.memory_removed += 1;
             }
         }
     }

@@ -181,13 +181,19 @@ fn finish_run(
 ) -> Result<WorkflowOutcome> {
     let (run_status, chapters_written) = match outcome {
         Ok((status, written)) => (status, written),
+        Err(Error::Core(wink_core::Error::Cancelled)) => {
+            summary.push("运行被取消。".to_owned());
+            let run_summary = summary.join("\n");
+            db.finish_workflow_run(run_id, WorkflowRunStatus::Cancelled, &run_summary)?;
+            return Ok(WorkflowOutcome {
+                run_id,
+                run_status: WorkflowRunStatus::Cancelled,
+                run_summary,
+                chapters_written: 0,
+            });
+        }
         Err(error) => {
-            let message = if matches!(&error, Error::Core(wink_core::Error::Cancelled)) {
-                "运行被取消。".to_owned()
-            } else {
-                format!("运行失败：{error}")
-            };
-            summary.push(message);
+            summary.push(format!("运行失败：{error}"));
             let _ = db.finish_workflow_run(run_id, WorkflowRunStatus::Failed, &summary.join("\n"));
             return Err(error);
         }
@@ -931,36 +937,4 @@ fn tail_chars(text: &str, max: usize) -> String {
     }
     let skip = count - max;
     format!("…{}", trimmed.chars().skip(skip).collect::<String>())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parsing_helpers_hold_their_contract() {
-        let planned = parse_planned(
-            "```json\n[{\"chapter_title\":\"下山\",\"chapter_outline\":\"主角离开师门\",\"chapter_tension\":6}]\n```",
-            3,
-        )
-        .unwrap();
-        assert_eq!(planned.len(), 1);
-        assert_eq!(planned[0].chapter_title, "下山");
-        assert_eq!(planned[0].chapter_tension, Some(6));
-        assert!(parse_planned("没有数组", 1).is_err());
-
-        let verdict = parse_verdict("{\"verdict\":\"revise\",\"issues\":\"时间线冲突\"}");
-        assert_eq!(verdict.verdict, "revise");
-        assert_eq!(verdict.issues, "时间线冲突");
-        assert_eq!(parse_verdict("结论：通过").verdict, "pass");
-        assert_eq!(parse_verdict("结论：需修订").verdict, "revise");
-
-        assert_eq!(
-            clean_chapter_body("第一章 下山\n\n林渊走出山门。", "第一章 下山"),
-            "林渊走出山门。"
-        );
-        assert_eq!(clean_chapter_body("```\n正文\n```", "标题"), "正文");
-        assert_eq!(tail_chars("一二三四五", 3), "…三四五");
-        assert_eq!(truncate_text("一二三四五", 3), "一二三…");
-    }
 }

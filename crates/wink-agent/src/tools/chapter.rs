@@ -136,7 +136,7 @@ fn chapter_summary(chapter: &Chapter) -> Value {
 
 /// 列出章节树。
 pub(crate) fn chapter_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    let chapters = ctx.work.chapters()?;
+    let chapters = ctx.work_db.chapters()?;
     Ok(json!({ "chapters": chapters.iter().map(chapter_summary).collect::<Vec<_>>() }))
 }
 
@@ -144,7 +144,7 @@ pub(crate) fn chapter_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
 pub(crate) fn chapter_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
     let chapter = ctx
-        .work
+        .work_db
         .chapter(chapter_id)?
         .ok_or_else(|| ToolError::NotFound(format!("章节 {chapter_id}")))?;
     let total = chapter.chapter_content.chars().count();
@@ -198,14 +198,16 @@ pub(crate) fn chapter_create(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
         let parent_id =
             parent_id.ok_or_else(|| ToolError::Invalid("章与番外必须指定 parent_id（所在的卷）".to_owned()))?;
         let volume = ctx
-            .work
+            .work_db
             .chapter(parent_id)?
             .ok_or_else(|| ToolError::NotFound(format!("父卷 {parent_id}")))?;
         if volume.chapter_kind != ChapterKind::Volume {
             return Err(ToolError::Invalid(format!("父节点 {parent_id} 不是卷")));
         }
     }
-    let chapter = ctx.work.create_chapter(parent_id, chapter_kind, chapter_title, None)?;
+    let chapter = ctx
+        .work_db
+        .create_chapter(parent_id, chapter_kind, chapter_title, None)?;
     Ok(json!({
         "chapter_id": chapter.id,
         "chapter_kind": chapter.chapter_kind,
@@ -218,7 +220,7 @@ pub(crate) fn chapter_create(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
 pub(crate) fn chapter_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
     let mut chapter = ctx
-        .work
+        .work_db
         .chapter(chapter_id)?
         .ok_or_else(|| ToolError::NotFound(format!("章节 {chapter_id}")))?;
     let mut changed = Vec::new();
@@ -237,7 +239,7 @@ pub(crate) fn chapter_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
     if let Some(value) = opt_str(args, "chapter_content")
         && value != chapter.chapter_content
     {
-        ctx.work.add_revision(
+        ctx.work_db.add_revision(
             chapter.id,
             &chapter.chapter_title,
             &chapter.chapter_content,
@@ -272,9 +274,9 @@ pub(crate) fn chapter_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
     }
     // AI 改的稿：审计字段记下来，用户在版本历史里能分清哪些不是自己写的。
     chapter.updated_by = wink_core::Actor::Agent.label().to_owned();
-    ctx.work.update_chapter(&chapter)?;
-    let work_word_count = ctx.work.total_word_count()?;
-    ctx.store.refresh_word_count(ctx.work.work_id())?;
+    ctx.work_db.update_chapter(&chapter)?;
+    let work_word_count = ctx.work_db.total_word_count()?;
+    ctx.global_store.refresh_word_count(ctx.work_db.work_id())?;
     Ok(json!({
         "chapter_id": chapter.id,
         "changed": changed,
@@ -287,18 +289,18 @@ pub(crate) fn chapter_update(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<
 pub(crate) fn chapter_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
     let chapter = ctx
-        .work
+        .work_db
         .chapter(chapter_id)?
         .ok_or_else(|| ToolError::NotFound(format!("章节 {chapter_id}")))?;
-    ctx.work.delete_chapter(chapter_id)?;
-    ctx.store.refresh_word_count(ctx.work.work_id())?;
+    ctx.work_db.delete_chapter(chapter_id)?;
+    ctx.global_store.refresh_word_count(ctx.work_db.work_id())?;
     Ok(json!({ "deleted_chapter_id": chapter_id, "chapter_title": chapter.chapter_title }))
 }
 
 /// 列出章节的版本历史。
 pub(crate) fn chapter_revisions(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let chapter_id = id_arg(args, "chapter_id")?;
-    let revisions = ctx.work.revisions(chapter_id)?;
+    let revisions = ctx.work_db.revisions(chapter_id)?;
     Ok(json!({
         "revisions": revisions.iter().map(|revision| json!({
             "revision_id": revision.id,
@@ -314,10 +316,10 @@ pub(crate) fn chapter_restore(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
     let chapter_id = id_arg(args, "chapter_id")?;
     let revision_id = id_arg(args, "revision_id")?;
     let chapter = ctx
-        .work
+        .work_db
         .restore_revision(chapter_id, revision_id)
         .map_err(|error| ToolError::Invalid(error.to_string()))?;
-    ctx.store.refresh_word_count(ctx.work.work_id())?;
+    ctx.global_store.refresh_word_count(ctx.work_db.work_id())?;
     Ok(json!({
         "chapter_id": chapter_id,
         "restored_from_revision_id": revision_id,

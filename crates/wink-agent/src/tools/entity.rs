@@ -61,8 +61,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 /// 实体列表。
 pub(crate) fn entity_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let entities = match args.get("entity_kind").and_then(Value::as_str) {
-        Some(_) => ctx.work.entities_of(entity_kind(args, "entity_kind")?)?,
-        None => ctx.work.entities()?,
+        Some(_) => ctx.work_db.entities_of(entity_kind(args, "entity_kind")?)?,
+        None => ctx.work_db.entities()?,
     };
     Ok(json!({
         "entities": entities.iter().map(|entity| json!({
@@ -80,7 +80,7 @@ pub(crate) fn entity_list(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Val
 pub(crate) fn entity_get(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let entity_id = id_arg(args, "entity_id")?;
     let entity = ctx
-        .work
+        .work_db
         .entity(entity_id)?
         .ok_or_else(|| ToolError::NotFound(format!("实体 {entity_id}")))?;
     Ok(serde_json::to_value(&entity).map_err(wink_core::Error::from)?)
@@ -95,10 +95,10 @@ pub(crate) fn entity_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<V
     }
     let mut entity = match opt_id(args, "entity_id") {
         Some(entity_id) => ctx
-            .work
+            .work_db
             .entity(entity_id)?
             .ok_or_else(|| ToolError::NotFound(format!("实体 {entity_id}")))?,
-        None => ctx.work.create_entity(kind, entity_name)?,
+        None => ctx.work_db.create_entity(kind, entity_name)?,
     };
     entity.entity_kind = kind;
     entity.entity_name = entity_name.trim().to_owned();
@@ -118,7 +118,7 @@ pub(crate) fn entity_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<V
             }
         }
     }
-    ctx.work.update_entity(&entity)?;
+    ctx.work_db.update_entity(&entity)?;
     Ok(json!({ "entity_id": entity.id, "entity_kind": entity.entity_kind, "entity_name": entity.entity_name }))
 }
 
@@ -126,9 +126,9 @@ pub(crate) fn entity_upsert(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<V
 pub(crate) fn entity_delete(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let entity_id = id_arg(args, "entity_id")?;
     let entity = ctx
-        .work
+        .work_db
         .entity(entity_id)?
         .ok_or_else(|| ToolError::NotFound(format!("实体 {entity_id}")))?;
-    ctx.work.delete_entity(entity_id)?;
+    ctx.work_db.delete_entity(entity_id)?;
     Ok(json!({ "deleted_entity_id": entity_id, "entity_name": entity.entity_name }))
 }

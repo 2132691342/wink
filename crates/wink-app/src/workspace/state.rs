@@ -631,12 +631,17 @@ impl Workspace {
             } => {
                 self.workflow_progress = None;
                 let error = run_status == wink_core::workflow::WorkflowRunStatus::Failed;
-                let note = if error {
-                    format!("工作流失败：{}", crate::text::excerpt(&run_summary, 120))
-                } else if chapters_written == 0 {
-                    format!("工作流结束：没有写出章节（{}）", crate::text::excerpt(&run_summary, 80))
-                } else {
-                    format!("工作流完成：写出 {chapters_written} 章")
+                let note = match run_status {
+                    wink_core::workflow::WorkflowRunStatus::Failed => {
+                        format!("工作流失败：{}", crate::text::excerpt(&run_summary, 120))
+                    }
+                    wink_core::workflow::WorkflowRunStatus::Cancelled => {
+                        format!("工作流已停止：已写出 {chapters_written} 章")
+                    }
+                    wink_core::workflow::WorkflowRunStatus::Completed if chapters_written == 0 => {
+                        format!("工作流结束：没有写出章节（{}）", crate::text::excerpt(&run_summary, 80))
+                    }
+                    _ => format!("工作流完成：写出 {chapters_written} 章"),
                 };
                 self.workflow_note = Some((note, error));
                 if self.workflow == Some(workflow) || self.workflow.is_none() {
@@ -659,6 +664,7 @@ impl Workspace {
             }
             JobTag::Workflow(_) => {
                 self.workflow_progress = None;
+                self.workflow_note = Some(("工作流已停止".to_owned(), false));
             }
             JobTag::Chapter(_) | JobTag::Provider(_) | JobTag::Global | JobTag::Files => {}
         }

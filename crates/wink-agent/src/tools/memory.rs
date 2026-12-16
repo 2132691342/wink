@@ -34,7 +34,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 
 /// 列出作品记忆。
 pub(crate) fn memory_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    let memories = ctx.work.memories()?;
+    let memories = ctx.work_db.memories()?;
     Ok(json!({
         "memories": memories.iter().map(|memory| json!({
             "memory_id": memory.id,
@@ -63,7 +63,7 @@ pub(crate) fn memory_add(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Valu
         other => return Err(ToolError::Invalid(format!("未知的记忆优先级 {other}"))),
     };
     match ctx
-        .work
+        .work_db
         .add_memory(memory_kind, memory_priority, memory_content, ctx.session_id)?
     {
         Some(memory_id) => Ok(json!({ "memory_id": memory_id, "stored": true })),

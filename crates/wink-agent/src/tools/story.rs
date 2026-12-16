@@ -42,7 +42,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 /// 读取最近的故事进度快照。
 pub(crate) fn story_state(args: &Value, ctx: &ToolContext<'_>) -> ToolResult<Value> {
     let read_limit = opt_i64(args, "read_limit").unwrap_or(3).clamp(1, 20) as usize;
-    let states = ctx.work.story_states(read_limit)?;
+    let states = ctx.work_db.story_states(read_limit)?;
     Ok(json!({ "story_states": states }))
 }
 
@@ -54,12 +54,12 @@ pub(crate) fn story_state_add(args: &Value, ctx: &ToolContext<'_>) -> ToolResult
         return Err(ToolError::Invalid("state_payload 必须是对象".to_owned()));
     }
     let state_id = ctx
-        .work
+        .work_db
         .add_story_state(opt_id(args, "chapter_id"), state_summary.trim(), &state_payload)?;
     Ok(json!({ "state_id": state_id }))
 }
 
 /// 列出作品级规则。
 pub(crate) fn rule_list(ctx: &ToolContext<'_>) -> ToolResult<Value> {
-    Ok(json!({ "rules": ctx.work.rules()? }))
+    Ok(json!({ "rules": ctx.work_db.rules()? }))
 }
