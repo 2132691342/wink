@@ -88,11 +88,14 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: macos-15-intel
             target: x86_64-apple-darwin
-          - os: macos-15
+          # Apple 芯片产物在 Intel macOS 上交叉编译，避开 arm64 托管 runner 的排队与分配失败。
+          - os: macos-15-intel
             target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
