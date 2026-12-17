@@ -1,12 +1,12 @@
 # wink 的持续集成：格式、静态检查、测试与发布构建。
 #
-# 每个平台各跑一遍：Windows、macOS、Linux。文档不单独建 job（`cargo doc` 随 clippy 一起跑）。
-# 依赖缓存按平台分开存：clippy 只需要依赖的元数据，测试需要它们编译好。
+# 每个平台一个 job：同一个 runner 上依次跑 clippy、测试与发布构建，减少托管 runner 的并发需求
+# （macOS 托管 runner 排队紧张，拆成多个 job 容易拿不到机器）。格式检查单独一个 job，
+# 因为它在所有平台上结果都一样，不需要跑三遍。
 #
-# 格式检查单独一个 job，因为它在所有平台上结果都一样，不需要跑三遍。
-#
-# 打 tag（`v*`）时，除了这些检查，还会把四个平台的发行包收集起来，建一个 GitHub Release。
-# 每个平台在原生架构上构建，不做交叉编译，所以产物是自包含的单文件。
+# 打 tag（`v*`）时，除了这些检查，还会把各平台的发行包收集起来，建一个 GitHub Release。
+# macOS 在 Intel runner 上同时构建 x86_64 与 aarch64 两个目标；Windows 出 MSI 与 zip；
+# Linux 用 22.04 构建，glibc 更老，能在更多发行版上跑。
 
 name: CI
 
@@ -43,13 +43,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
 
-  check:
-    name: Check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+  linux:
+    name: Build (x86_64-unknown-linux-gnu)
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -57,49 +53,11 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.os }}-check
+          key: linux
       # clippy 的警告当成错误：代码里不留「以后再说」的警告。
       - run: cargo clippy --workspace --all-targets -- -D warnings
-
-  test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.os }}-test
       - run: cargo test --workspace
-
-  build:
-    name: Build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Linux 用 22.04 构建：glibc 更老，能在更多发行版上跑。
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-          # Apple 芯片产物在 Intel macOS 上交叉编译，避开 arm64 托管 runner 的排队与分配失败。
-          - os: macos-15-intel
-            target: aarch64-apple-darwin
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: 安装交叉编译目标
-        run: rustup target add ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
-      - run: cargo build --release --target ${{ matrix.target }}
+      - run: cargo build --release --target x86_64-unknown-linux-gnu
 
       # 放进一个目录：可执行文件 + 许可证 + 说明。GPL 要求分发时带上许可证。
       - name: 收集文件
@@ -109,7 +67,7 @@ jobs:
           stage="$RUNNER_TEMP/wink"
           rm -rf "$stage"
           mkdir -p "$stage"
-          cp "target/${{ matrix.target }}/release/wink" "$stage/wink"
+          cp "target/x86_64-unknown-linux-gnu/release/wink" "$stage/wink"
           cp LICENSE NOTICE README.md "$stage/"
 
       - name: 打包
@@ -118,7 +76,7 @@ jobs:
           set -euo pipefail
           # 发版时用 tag 名（v1.0.0），平时用分支名。文件名里不能有斜杠。
           ref="${GITHUB_REF_NAME//[^A-Za-z0-9._-]/_}"
-          name="wink-$ref-${{ matrix.target }}"
+          name="wink-$ref-x86_64-unknown-linux-gnu"
           tar -czf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP/wink" .
           echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
 
@@ -129,15 +87,82 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  macos:
+    name: Build (macos x86_64 + aarch64)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: 安装交叉编译目标
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+      - name: 构建 x86_64
+        run: cargo build --release --target x86_64-apple-darwin
+      - name: 构建 aarch64
+        run: cargo build --release --target aarch64-apple-darwin
+
+      - name: 打包 x86_64
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF_NAME//[^A-Za-z0-9._-]/_}"
+          name="wink-$ref-x86_64-apple-darwin"
+          stage="$RUNNER_TEMP/wink-x86_64"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp "target/x86_64-apple-darwin/release/wink" "$stage/wink"
+          cp LICENSE NOTICE README.md "$stage/"
+          tar -czf "$RUNNER_TEMP/$name.tar.gz" -C "$stage" .
+          echo "ASSET_X86_64=$name.tar.gz" >> "$GITHUB_ENV"
+
+      - name: 打包 aarch64
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF_NAME//[^A-Za-z0-9._-]/_}"
+          name="wink-$ref-aarch64-apple-darwin"
+          stage="$RUNNER_TEMP/wink-aarch64"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp "target/aarch64-apple-darwin/release/wink" "$stage/wink"
+          cp LICENSE NOTICE README.md "$stage/"
+          tar -czf "$RUNNER_TEMP/$name.tar.gz" -C "$stage" .
+          echo "ASSET_AARCH64=$name.tar.gz" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET_X86_64 }}
+          path: ${{ runner.temp }}/${{ env.ASSET_X86_64 }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET_AARCH64 }}
+          path: ${{ runner.temp }}/${{ env.ASSET_AARCH64 }}
+          if-no-files-found: error
+          retention-days: 30
+
   windows:
     name: Build (windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           key: x86_64-pc-windows-msvc
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
       - run: cargo build --release --target x86_64-pc-windows-msvc
 
       # 装 WiX 工具链：用来生成 MSI 安装包。
@@ -217,7 +242,7 @@ jobs:
   release:
     name: Release
     # 只有检查全过了才发布。
-    needs: [fmt, check, test, build, windows]
+    needs: [fmt, linux, macos, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
