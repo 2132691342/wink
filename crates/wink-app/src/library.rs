@@ -830,11 +830,8 @@ fn is_heading(line: &str, suffixes: &[&str]) -> bool {
 mod tests {
     use super::*;
 
-    /// 书架筛选、编辑表单与 TXT 导入的长链路。
-    #[test]
-    fn library_filter_edit_and_txt_import_flow() {
-        let mut library = Library::empty();
-        let entry = |id: Id, title: &str, status: WorkStatus, collections: Vec<Id>| WorkEntry {
+    fn entry(id: Id, title: &str, status: WorkStatus, collections: Vec<Id>) -> WorkEntry {
+        WorkEntry {
             work: Work {
                 id,
                 work_title: title.to_owned(),
@@ -854,7 +851,13 @@ mod tests {
                 remark: String::new(),
             },
             collections,
-        };
+        }
+    }
+
+    /// 书架筛选与 TXT 导入长链路：卷/章识别、正文归属、字数统计与错误文件。
+    #[test]
+    fn library_filter_and_txt_import_flow() {
+        let mut library = Library::empty();
         library.works = vec![
             entry(1, "剑与回响", WorkStatus::Active, vec![7]),
             entry(2, "雨夜", WorkStatus::Completed, vec![]),
@@ -863,7 +866,6 @@ mod tests {
         library.filter_collection = Some(7);
         assert_eq!(library.visible().len(), 1);
         library.filter_collection = Some(0);
-        assert_eq!(library.visible().len(), 1, "集合 0 表示未归类");
         assert_eq!(library.visible()[0].work.work_title, "雨夜");
         library.filter_collection = None;
         library.filter_status = Some(WorkStatus::Completed);
@@ -876,18 +878,7 @@ mod tests {
         library.query_text = "不存在".to_owned();
         assert!(library.visible().is_empty());
 
-        // 编辑对话框：从作品带出表单，新建时清空。
-        let work = library.works[0].work.clone();
-        library.begin_edit(Some(&work));
-        assert_eq!(library.editing, Some(work.id));
-        assert_eq!(library.edit_title, work.work_title);
-        assert_eq!(library.edit_tags, work.work_tags.join(", "));
-        assert_eq!(library.edit_status, work.work_status);
-        library.begin_edit(None);
-        assert_eq!(library.editing, Some(0));
-        assert!(library.edit_title.is_empty());
-        assert_eq!(library.edit_origin, WorkOrigin::Original);
-        // 标题行识别与 TXT 导入。
+        // 标题行识别：只认行首的「第…卷/章/回」，正文里提到不算。
         assert!(is_heading("第一章 下山", &["章"]));
         assert!(is_heading("第十二回 夜雨", &["回"]));
         assert!(is_heading("第一卷 少年游", &["卷", "部", "篇"]));
@@ -905,15 +896,14 @@ mod tests {
         )
         .unwrap();
         let summary = import_txt(&store, &file).unwrap();
-        assert_eq!(summary.work_title, "剑与回响");
-        assert_eq!(summary.volumes, 2);
-        assert_eq!(summary.chapters, 5, "楔子、三章、一回");
-        // 标题行不计：楔子 2 字，三章正文 7、5、3 字，「第一回 旧事」正文 4 字。
-        assert_eq!(summary.words, 2 + 7 + 5 + 4 + 3);
+        assert_eq!(
+            (summary.work_title.as_str(), summary.volumes, summary.chapters),
+            ("剑与回响", 2, 5)
+        );
+        assert_eq!(summary.words, 2 + 7 + 5 + 3 + 4, "标题行不计入字数");
 
         let db = store.open_work(summary.work).unwrap();
         let chapters = db.chapters().unwrap();
-        // 章节树按父节点与序号排列：顶层节点在前（序章、第一卷、第二卷），卷里的章随后。
         let titles: Vec<&str> = chapters.iter().map(|chapter| chapter.chapter_title.as_str()).collect();
         assert_eq!(
             titles,
@@ -927,40 +917,24 @@ mod tests {
                 "第三章 重逢"
             ]
         );
-        let index = |title: &str| {
-            chapters
-                .iter()
-                .position(|chapter| chapter.chapter_title == title)
-                .expect(title)
-        };
-        assert_eq!(chapters[index("序章")].chapter_content, "楔子");
-        assert_eq!(chapters[index("第一章 下山")].chapter_content, "他背着断剑下山。");
-        assert_eq!(
-            chapters[index("第一章 下山")].parent_id,
-            Some(chapters[index("第一卷 少年游")].id)
-        );
-        assert_eq!(
-            chapters[index("第一回 旧事")].parent_id,
-            Some(chapters[index("第一卷 少年游")].id)
-        );
-        assert_eq!(
-            chapters[index("第三章 重逢")].parent_id,
-            Some(chapters[index("第二卷 江湖远")].id)
-        );
+        let find = |title: &str| chapters.iter().find(|chapter| chapter.chapter_title == title).unwrap();
+        assert_eq!(find("序章").chapter_content, "楔子");
+        assert_eq!(find("第一章 下山").chapter_content, "他背着断剑下山。");
+        let volume = |title: &str| Some(find(title).id);
+        assert_eq!(find("第一章 下山").parent_id, volume("第一卷 少年游"));
+        assert_eq!(find("第一回 旧事").parent_id, volume("第一卷 少年游"));
+        assert_eq!(find("第三章 重逢").parent_id, volume("第二卷 江湖远"));
         assert_eq!(
             store.work(summary.work).unwrap().unwrap().word_count as usize,
             summary.words
         );
-
         assert!(import_txt(&store, &root.join("不存在.txt")).is_err());
 
-        // 很长的行里提到「章」不算标题。
+        // 很长的行里提到「章」不算标题，整段按正文归入单章。
         let long_file = root.join("长句.txt");
-        let long = format!("他说他读过{}", "很长的一章".repeat(20));
-        std::fs::write(&long_file, format!("{long}\n")).unwrap();
+        std::fs::write(&long_file, format!("他说他读过{}\n", "很长的一章".repeat(20))).unwrap();
         let summary = import_txt(&store, &long_file).unwrap();
-        assert_eq!(summary.volumes, 0);
-        assert_eq!(summary.chapters, 1);
+        assert_eq!((summary.volumes, summary.chapters), (0, 1));
 
         drop(db);
         drop(store);

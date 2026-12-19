@@ -418,7 +418,7 @@ impl Wink {
                     self.show_settings = !self.show_settings;
                 }
             });
-            // 提示不再占顶栏：新的一条弹成 toast，几秒后自己消失。
+            // 提示弹成 toast，不占顶栏布局，几秒后自动消失。
             if let Some(notice) = self.notice.clone().filter(|_| std::mem::take(&mut self.notice_unread)) {
                 let toast = ui.toast(notice.notice_text);
                 if notice.notice_error {

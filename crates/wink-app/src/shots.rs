@@ -155,6 +155,41 @@ fn shots() -> Vec<Shot> {
                 app.settings.settings_section = settings::Section::Usage;
             },
         },
+        Shot {
+            shot_name: "14-settings-skills",
+            width: 1280.0,
+            height: 800.0,
+            setup: |app| {
+                let _ = app.open_work(1);
+                app.show_settings = true;
+                app.settings.settings_section = settings::Section::Skills;
+            },
+        },
+        Shot {
+            shot_name: "15-settings-permissions",
+            width: 1280.0,
+            height: 800.0,
+            setup: |app| {
+                let _ = app.store.set_tool_permission(&wink_core::ai::ToolPermission {
+                    tool_name: "chapter_update".to_owned(),
+                    tool_action: "*".to_owned(),
+                    permission_decision: wink_core::ai::Permission::Allow,
+                    permission_scope: wink_core::ai::PermissionScope::Work,
+                    permission_scope_id: Some(1),
+                });
+                app.show_settings = true;
+                app.settings.settings_section = settings::Section::Permissions;
+            },
+        },
+        Shot {
+            shot_name: "16-settings-appearance",
+            width: 1280.0,
+            height: 800.0,
+            setup: |app| {
+                app.show_settings = true;
+                app.settings.settings_section = settings::Section::Appearance;
+            },
+        },
     ]
 }
 

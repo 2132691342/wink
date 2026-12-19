@@ -7,7 +7,7 @@ use wink_core::ai::Slot;
 
 use crate::Wink;
 use crate::button::{ButtonLook, ButtonSize, ButtonSpec, button};
-use crate::settings::PRESETS;
+use crate::settings::{PRESETS, provider_form_ready};
 use crate::theme::{accent_tint, brand_gradient};
 
 /// 设置项的键：引导是否已经完成。
@@ -137,7 +137,7 @@ fn brand_side(ui: &mut Ui<'_>) {
             .text_color(Color::hex(0xffffff).alpha(0.85));
         ui.spacer();
         for (icon, text) in [
-            (IconName::Bookmark, "章节树与正文编辑器，停手自动保存"),
+            (IconName::Bookmark, "章节树、正文编辑与自动保存"),
             (IconName::Sparkle, "AI 能直接读写你这部作品"),
             (IconName::Shield, "只读放行，写入与删除先问你"),
         ] {
@@ -216,14 +216,7 @@ fn step_side(app: &mut Wink, ui: &mut Ui<'_>) {
                     .size(ButtonSize::Medium)
                     .icon(IconName::ArrowRight);
                 if button(ui, "onboarding-next", spec) {
-                    if step == Step::Key {
-                        // 填了密钥还没添加供应商：顺手替用户添上，少点一次。
-                        if app.onboarding_key.trim().is_empty() {
-                            add_provider_if_missing(app);
-                        } else if !provider_exists(app) {
-                            add_provider(app);
-                        }
-                    }
+                    save_provider_if_ready(app, step);
                     app.onboarding_step = next;
                 }
             } else {
@@ -340,6 +333,10 @@ fn provider_step(app: &mut Wink, ui: &mut Ui<'_>) {
                 ui.text(PRESETS[index].1.label()).muted().text_sm();
             });
             if response.clicked() {
+                if app.onboarding_preset != index {
+                    // 换了服务商，之前填的密钥不再适用，避免把旧密钥带给新服务商。
+                    app.onboarding_key.clear();
+                }
                 app.onboarding_preset = index;
                 let (name, protocol, url) = PRESETS[index];
                 app.onboarding_provider_name = name.to_owned();
@@ -385,13 +382,15 @@ fn key_step(app: &mut Wink, ui: &mut Ui<'_>) {
             .muted()
             .text_sm();
     });
-    if button(
-        ui,
-        "onboarding-add-provider",
-        ButtonSpec::new("先保存这个服务商")
-            .look(ButtonLook::Outline)
-            .size(ButtonSize::Small),
-    ) {
+    let ready = provider_form_ready(&app.onboarding_provider_name, &app.onboarding_url, &app.onboarding_key);
+    let mut spec = ButtonSpec::new("先保存这个服务商")
+        .look(ButtonLook::Outline)
+        .size(ButtonSize::Small)
+        .disabled(!ready);
+    if !ready {
+        spec = spec.tooltip("填写名称、http(s) 接口地址与 API Key 后才能保存");
+    }
+    if button(ui, "onboarding-add-provider", spec) {
         add_provider(app);
     }
 }
@@ -466,17 +465,21 @@ fn provider_exists(app: &Wink) -> bool {
         .any(|provider| provider.provider_name == app.onboarding_provider_name)
 }
 
-/// 密钥为空时只确认服务商是否已存在。
-fn add_provider_if_missing(app: &mut Wink) {
-    if !provider_exists(app) {
+/// 在密钥步骤点了下一步：表单完整且该供应商尚未保存时，顺手替用户保存，少点一次。
+fn save_provider_if_ready(app: &mut Wink, step: Step) {
+    if step != Step::Key || provider_exists(app) {
+        return;
+    }
+    if provider_form_ready(&app.onboarding_provider_name, &app.onboarding_url, &app.onboarding_key) {
         add_provider(app);
     }
 }
 
-/// 把引导里填的供应商写进全局库。
+/// 把引导里填的供应商写进全局库；表单不完整时只提示，不写半成品配置。
 fn add_provider(app: &mut Wink) {
     let name = app.onboarding_provider_name.trim().to_owned();
-    if name.is_empty() {
+    if !provider_form_ready(&name, &app.onboarding_url, &app.onboarding_key) {
+        app.notify("请填写名称、http(s) 接口地址与 API Key 后再保存", true);
         return;
     }
     match app
@@ -502,4 +505,39 @@ pub fn bind_chat_model(app: &mut Wink, model_id: wink_core::Id) {
 /// 供界面判断是否该显示「还没配置模型」的提示。
 pub fn needs_model(app: &Wink) -> bool {
     app.store.resolve_slot(Slot::Chat).ok().flatten().is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 引导的密钥步骤：空表单不会写入半成品供应商；完整表单保存一次，重复点击不重复建。
+    #[test]
+    fn onboarding_saves_a_provider_only_when_the_form_is_complete() {
+        let root = std::env::temp_dir().join(format!("wink-onboarding-test-{}", wink_core::now_ms()));
+        let mut app = Wink::open(root.clone()).unwrap();
+        app.onboarding_provider_name = "DeepSeek".to_owned();
+        app.onboarding_url = "https://api.deepseek.com/v1".to_owned();
+        app.onboarding_key = "   ".to_owned();
+
+        save_provider_if_ready(&mut app, Step::Key);
+        assert!(app.store.providers().unwrap().is_empty(), "空密钥不应创建供应商");
+
+        add_provider(&mut app);
+        assert!(app.store.providers().unwrap().is_empty(), "手动保存同样拒绝不完整表单");
+        assert!(app.notice.as_ref().is_some_and(|notice| notice.notice_error));
+
+        app.onboarding_key = "sk-test-key".to_owned();
+        save_provider_if_ready(&mut app, Step::Key);
+        let providers = app.store.providers().unwrap();
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].provider_name, "DeepSeek");
+
+        app.onboarding_key = "sk-test-key".to_owned();
+        save_provider_if_ready(&mut app, Step::Key);
+        assert_eq!(app.store.providers().unwrap().len(), 1, "同名供应商不重复保存");
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

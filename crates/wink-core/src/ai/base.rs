@@ -182,13 +182,13 @@ impl Slot {
     pub fn hint(self) -> &'static str {
         match self {
             Slot::Chat => "与你对话、调度工具的主模型",
-            Slot::Chronicler => "章节定稿后提取硬事实，维护人物状态与连续性",
-            Slot::Explorer => "联网搜索、抓取网页与内部资料检索",
-            Slot::Review => "检查剧情逻辑、人物一致性、世界规则",
-            Slot::Polish => "润色文风，不改动事实",
-            Slot::Writer => "长篇正文写作，可批量委派多章",
+            Slot::Chronicler => "章节定稿后提取硬事实，维护人物状态与连续性（预留）",
+            Slot::Explorer => "联网搜索、抓取网页与内部资料检索（预留）",
+            Slot::Review => "检查剧情逻辑、人物一致性、世界规则（预留）",
+            Slot::Polish => "润色文风，不改动事实（预留）",
+            Slot::Writer => "长篇正文写作，可批量委派多章（预留）",
             Slot::Dream => "整理记忆：合并重复、升级重要、移除过时",
-            Slot::Image => "生成人物头像、场景图与封面",
+            Slot::Image => "头像、场景图与封面（预留，尚未接入图像生成）",
         }
     }
 

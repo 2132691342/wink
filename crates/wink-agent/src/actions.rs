@@ -93,6 +93,11 @@ pub fn system_prompt(kind: ActionKind, input: &ActionInput) -> String {
         prompt.push_str("\n\n# 作品规则（硬约束）\n\n");
         prompt.push_str(input.work_rules.trim());
     }
+    prompt.push_str(
+        "\n\n# 本次调用方式（最高优先级）\n\n\
+         本次是直接改写调用：没有提供任何工具，不能调用工具、加载技能或读取作品库；\
+         不要输出任何工具调用标记、思考过程或解释，只输出改写后的文字。",
+    );
     prompt
 }
 

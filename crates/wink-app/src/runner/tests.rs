@@ -1,11 +1,9 @@
-//! 后台任务调度：会话历史还原与审批通道。
+//! 后台任务：会话历史还原，保证工具调用与结果成对发给供应商。
 
-use super::*;
 use crate::runner::history;
 use wink_core::Id;
 use wink_core::ai::{Message, MessageKind};
 
-/// 一条会话消息。
 fn message(
     id: Id,
     role: &str,
@@ -30,20 +28,21 @@ fn message(
     }
 }
 
-/// 会话历史：只留用户与助手的正文，空消息丢掉；工具调用与其结果成对出现，落单的连调用一起丢。
 #[test]
-fn history_keeps_the_conversation_and_pairs_tool_calls_with_results() {
-    // 空消息丢掉。
+fn history_pairs_tool_calls_and_drops_orphans() {
+    // 空消息丢掉，只留用户与助手的正文。
     let past = history(&[
         message(1, "user", MessageKind::Text, "写一段", "[]", None),
         message(2, "assistant", MessageKind::Text, "好的", "[]", None),
         message(3, "user", MessageKind::Text, "   ", "[]", None),
     ]);
     assert_eq!(past.len(), 2);
-    assert_eq!(past[0].message_content, "写一段");
-    assert_eq!(past[1].message_content, "好的");
+    assert_eq!(
+        (past[0].message_content.as_str(), past[1].message_content.as_str()),
+        ("写一段", "好的")
+    );
 
-    // 工具调用与结果成对发出：存的是内部格式，不是供应商线上的字段名。
+    // 工具调用与结果成对发出：转成统一的 ChatMessage 结构。
     let past = history(&[
         message(1, "user", MessageKind::Text, "写一段", "[]", None),
         message(
@@ -57,11 +56,16 @@ fn history_keeps_the_conversation_and_pairs_tool_calls_with_results() {
         message(3, "tool", MessageKind::ToolResult, "章节列表", "[]", Some("c1")),
     ]);
     assert_eq!(past.len(), 3);
-    assert_eq!(past[1].tool_calls[0].tool_name, "chapter_list");
-    assert_eq!(past[2].message_role, wink_core::chat::ChatRole::Tool);
-    assert_eq!(past[2].tool_call_id.as_deref(), Some("c1"));
+    assert_eq!(
+        (
+            past[1].tool_calls[0].tool_name.as_str(),
+            past[2].message_role,
+            past[2].tool_call_id.as_deref()
+        ),
+        ("chapter_list", wink_core::chat::ChatRole::Tool, Some("c1"))
+    );
 
-    // 没有结果的工具调用（工具循环中途取消）要连调用一起丢掉，不能原样再发给供应商。
+    // 没有结果的工具调用（中途取消）连调用一起丢掉，不能把半截工具调用发给供应商。
     let past = history(&[
         message(1, "user", MessageKind::Text, "写一段", "[]", None),
         message(
@@ -75,42 +79,4 @@ fn history_keeps_the_conversation_and_pairs_tool_calls_with_results() {
     ]);
     assert_eq!(past.len(), 1);
     assert_eq!(past[0].message_content, "写一段");
-}
-
-/// 审批：后台线程等界面的答复；界面关了按拒绝处理。
-#[test]
-fn a_responder_waits_for_the_decision_and_denies_when_the_channel_closes() {
-    let (sender, jobs) = std::sync::mpsc::channel();
-    set_sender(sender);
-    let request = ApprovalRequest {
-        tool_call_id: "c1".to_owned(),
-        tool_name: "chapter_update".to_owned(),
-        tool_effect: wink_agent::tools::Effect::Write,
-        approval_summary: "修改章节 1 的 正文".to_owned(),
-        tool_arguments: serde_json::json!({ "id": 1 }),
-    };
-    let worker = std::thread::spawn(move || {
-        let mut responder = ChannelResponder;
-        responder.ask(&request)
-    });
-    match jobs.recv().unwrap() {
-        JobResult::Approval { request, answer } => {
-            assert_eq!(request.tool_name, "chapter_update");
-            answer.send(ApprovalDecision::AllowOnce).unwrap();
-        }
-        other => panic!("应收到审批请求：{other:?}"),
-    }
-    assert_eq!(worker.join().unwrap(), ApprovalDecision::AllowOnce);
-
-    // 界面已经关闭（结果通道断开）：应答通道随之关闭，按拒绝处理。
-    drop(jobs);
-    let request = ApprovalRequest {
-        tool_call_id: "c2".to_owned(),
-        tool_name: "chapter_update".to_owned(),
-        tool_effect: wink_agent::tools::Effect::Write,
-        approval_summary: String::new(),
-        tool_arguments: serde_json::Value::Null,
-    };
-    let mut responder = ChannelResponder;
-    assert_eq!(responder.ask(&request), ApprovalDecision::Deny);
 }

@@ -42,10 +42,18 @@ pub(super) fn providers(app: &mut Wink, ui: &mut Ui<'_>) {
                 app.settings.provider_url = url.to_owned();
             }
             ui.spacer();
-            let spec = ButtonSpec::new("添加供应商")
+            let ready = super::provider_form_ready(
+                &app.settings.provider_name,
+                &app.settings.provider_url,
+                &app.settings.provider_key,
+            );
+            let mut spec = ButtonSpec::new("添加供应商")
                 .icon(IconName::Plus)
                 .size(ButtonSize::Medium)
-                .disabled(app.settings.provider_name.trim().is_empty());
+                .disabled(!ready);
+            if !ready {
+                spec = spec.tooltip("填写名称、http(s) 接口地址与 API Key 后可添加");
+            }
             if button(ui, "provider-add", spec) {
                 match app.store.create_provider(
                     &app.settings.provider_name,

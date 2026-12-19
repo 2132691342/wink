@@ -75,7 +75,7 @@ impl Section {
     pub fn hint(self) -> &'static str {
         match self {
             Section::Providers => "填入你自己的 API Key，密钥只保存在这台电脑上。",
-            Section::Slots => "不同的工作可以用不同的模型，没有绑定的槽位跟随主对话。",
+            Section::Slots => "保存各用途的模型绑定；当前主对话与记忆整理生效，未绑定或停用的槽位跟随主对话。",
             Section::Agents => "智能体负责与你对话并调度工具，内置的可以禁用但不能删除。",
             Section::Skills => "把写作方法沉淀成 SKILL.md 技能包，按需加载正文与附件。",
             Section::Permissions => "AI 动手之前先过这一关：只读放行，写入与删除先问你。",
@@ -96,6 +96,14 @@ impl Section {
             Section::Appearance => IconName::Palette,
         }
     }
+}
+
+/// 供应商表单是否填完整：名称、http(s) 接口地址与 API Key 都不能为空。
+pub fn provider_form_ready(provider_name: &str, provider_url: &str, provider_key: &str) -> bool {
+    let url = provider_url.trim();
+    !provider_name.trim().is_empty()
+        && !provider_key.trim().is_empty()
+        && (url.starts_with("http://") || url.starts_with("https://"))
 }
 
 /// 常用供应商的预设：名称、协议、接口地址。

@@ -17,6 +17,7 @@ pub(super) fn appearance(app: &mut Wink, ui: &mut Ui<'_>) {
                 ui.text("主题").font_bold();
                 ui.text("靛蓝主色，浅色与深色两套配色。").muted().text_sm();
             });
+            ui.spacer();
             let looks = [
                 (Appearance::System, "跟随系统"),
                 (Appearance::Light, "浅色"),

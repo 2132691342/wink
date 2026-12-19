@@ -17,6 +17,20 @@ use crate::{Error, Result};
 /// 一次运行里最多产出的章节数：再多就该拆成多次运行，免得一次调用链太长。
 pub const MAX_CHAPTERS_PER_RUN: i64 = 30;
 
+/// 直接生成模式的系统提示：节点调用不经过工具循环，必须明确告知模型没有工具可用。
+const DIRECT_MODE: &str = "# 本次调用方式（最高优先级）\n\n\
+    本次是自动化工作流的直接生成调用：没有提供任何工具，不能调用工具，不能加载技能，\
+    也不能自行读取资料；所需素材已经全部放在系统提示里。\
+    不要输出任何工具调用标记、思考过程或解释，只按用户消息要求的输出格式直接输出。";
+
+/// 直接生成模式不带技能索引，避免模型尝试调用并不存在的技能工具。
+fn direct_prompt_options() -> crate::prompt::PromptOptions {
+    crate::prompt::PromptOptions {
+        skills: false,
+        ..crate::prompt::PromptOptions::default()
+    }
+}
+
 /// 运行过程中的事件：界面用它们显示当前进度。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkflowEvent {
@@ -232,10 +246,10 @@ fn execute(
         agent_of(store, work_id, "orchestrator").as_ref(),
         Some(&work),
         Some(db),
-        &crate::prompt::PromptOptions::default(),
+        &direct_prompt_options(),
     )?;
     let system_prompt = format!(
-        "{base_prompt}\n\n# 自动化工作流素材\n\n{}\n\n{}",
+        "{base_prompt}\n\n{DIRECT_MODE}\n\n# 自动化工作流素材\n\n{}\n\n{}",
         materials,
         builtin::ARBITRATION
     );
@@ -725,14 +739,9 @@ fn system_with_agent(
     materials: &str,
 ) -> Result<String> {
     let agent = agent_of(store, work_id, slug);
-    let base = crate::prompt::assemble(
-        agent.as_ref(),
-        Some(work),
-        Some(db),
-        &crate::prompt::PromptOptions::default(),
-    )?;
+    let base = crate::prompt::assemble(agent.as_ref(), Some(work), Some(db), &direct_prompt_options())?;
     Ok(format!(
-        "{base}\n\n# 自动化工作流素材\n\n{materials}\n\n{}",
+        "{base}\n\n{DIRECT_MODE}\n\n# 自动化工作流素材\n\n{materials}\n\n{}",
         builtin::ARBITRATION
     ))
 }

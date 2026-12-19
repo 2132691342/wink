@@ -91,6 +91,7 @@ pub(super) fn skills(app: &mut Wink, ui: &mut Ui<'_>) {
                 });
                 ui.text(&pack.pack.skill_meta.when_to_use).muted().text_sm().truncate();
             });
+            ui.spacer();
             ui.badge(format!("{} 份附件", def.references.len()));
         });
     }
